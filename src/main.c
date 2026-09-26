@@ -10,28 +10,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-struct vector {
-    uint8_t x, y;
-    uint8_t theta;
-};
-
-struct Entity {
-    uint8_t entity_type;
-    struct vector pos;
-    void (*move)(uint8_t);
-    void (*interact)(void);
-};
-
-struct Player
-{
-    uint8_t entity_type;
-    struct vector pos;
-    void (*move)(uint8_t);
-    void (*turn)(uint8_t);
-    void (*interact)(void);
-    unsigned int sanity;
-};
-
 struct Tile {
 
 };
@@ -51,4 +29,16 @@ int main(void)
 
 exit:
     gfx_End();
+}
+
+void player_move_fn(uint8_t direction)
+{
+}
+
+void player_turn_fn(uint8_t direction)
+{
+}
+
+void player_interact_fn(void)
+{
 }
