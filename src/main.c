@@ -2,6 +2,7 @@
  *--------------------------------------
  * Program Name: SHARDS
  * Author: Anthony Cagliano
+ * Author: Adam "beckadamtheinventor" Beckingham
  * License: 
  * Description:
  *--------------------------------------
@@ -9,6 +10,7 @@
 
 #include <stdint.h>
 #include <stdbool.h>
+#include <graphx.h>
 
 struct Tile {
 
