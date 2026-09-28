@@ -11,25 +11,35 @@ const char *game_over_text[7] = {
     "Void."
 };
 
+const char *shard_collected_text[1] = {
+    "Your thoughts become a bit clearer."};
+
 /** Forward Declarations (for structs) */
 void player_fracture_sanity(void);
 
 /** Structs */
-struct event game_over = {
-    .type = EV_TEXT,
-    .data.text = {.lines = 7,  .string = game_over_text}
-};
-
 struct event sanity_fracture = {
     .type = EV_ACTION,
-    .data.action = {.action_fn = player_fracture_sanity}
-};
+    .data.action = {
+        .action_fn = player_fracture_sanity}};
+
+struct event shard_collected = {
+    .type = EV_TEXT,
+    .data.text = {
+        .lines = 7,
+        .string = shard_collected_text}};
+
+struct event game_over = {
+    .type = EV_TEXT,
+    .data.text = {
+        .lines = 1,
+        .string = game_over_text}};
 
 /** Events List */
 struct event_data *events[EV_NUM_EVENTS] = {
     &sanity_fracture,
-    &game_over
-};
+    &shard_collected,
+    &game_over};
 
 /** Event Functions */
 

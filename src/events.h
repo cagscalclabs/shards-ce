@@ -10,6 +10,8 @@ enum _event_types {
 
 enum _events_list
 {
+    SANITY_FRACTURE,
+    SHARD_COLLECTED,
     EV_GAMEOVER,
     EV_NUM_EVENTS
 };
