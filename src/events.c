@@ -3,79 +3,37 @@
 #include "events.h"
 #include "player.h"
 
-/** Text Elements */
-const char *game_over_text[7] = {
-    "As the darkness closes around you...",
-    "You find yourself strangely at peace.",
-    "You can't remember what you were running from.",   "You can't remember why you were running.",
-    "There is no reality.",
-    "There is only...",
-    "Void."
-};
-
-const char *shard_collected_text[1] = {
-    "Your thoughts become a bit clearer."};
-
-/** Forward Declarations (for structs) */
-event_action_fn player_fracture_sanity;
-
-/** Structs */
-struct Event sanity_fracture = {
-    .type = EV_ACTION,
-    .data.action = {
-        .action_fn = player_fracture_sanity}};
-
-struct Event shard_collected = {
-    .type = EV_TEXT,
-    .data.text = {
-        .lines = 7,
-        .string = shard_collected_text}};
-
-struct Event game_over = {
-    .type = EV_TEXT,
-    .data.text = {
-        .lines = 1,
-        .string = game_over_text}};
-
-/** Events List */
-struct Event *events[EV_NUM_EVENTS] = {
-    &sanity_fracture,
-    &shard_collected,
-    &game_over};
-
-struct EventQueue
+/** Event struct */
+struct Event
 {
-    uint8_t type;
     uint32_t timeout;
     uint32_t now;
-    struct Event *event;
-    void *data;
+    event_callback_fn callback;
+    void *ctx;
 };
 
 #define EVENTS_QUEUE_MAX 256
-struct EventQueue event_queue[EVENTS_QUEUE_MAX] = {0};
+struct Event event_queue[EVENTS_QUEUE_MAX] = {0};
 uint8_t ev_write_idx = 0;
 uint8_t ev_read_idx = 0;
 uint8_t ev_queue_len = 0;
 
-void event_push(uint8_t type,
-                uint32_t timeout,
-                struct Event *event,
-                void *data)
+bool event_push(uint32_t timeout,
+                event_callback_fn callback,
+                void *ctx)
 {
-    if (event == NULL)
+    if (!callback)
         return;
 
     // populate struct fields
-    struct EventQueue qtmp = {
-        .type = type,
+    struct Event ev = {
         .timeout = timeout,
         .now = clock(),
-        .event = event,
-        .data = data};
+        .callback = callback,
+        .ctx = ctx};
 
     // copy into queue
-    memcpy(&event_queue[ev_write_idx++], &qtmp, sizeof(struct EventQueue));
+    memcpy(&event_queue[ev_write_idx++], &ev, sizeof(struct Event));
 
     ev_queue_len++; // update queue length
 }
@@ -87,41 +45,32 @@ void event_dispatch(void)
          ev_queue_len > 0;
          ev_read_idx++, ev_queue_len--)
     {
-        struct EventQueue *q = &event_queue[ev_read_idx];
-        struct Event *e = q->event;
-        if (!e)
-            return;
-        if (q->type == EV_TIMEOUT || q->type == EV_INTERVAL)
+        struct Event *ev = &event_queue[ev_read_idx];
+
+        // if timeout is not elapsed
+        // push event again with new remaining time
+        uint32_t time_elapsed = clock() - ev->now;
+        if (time_elapsed < ev->timeout)
         {
-            // if type is timeout, see if time elapsed
-            if (clock() - q->now < q->timeout)
-            {
-                event_push(q->type,
-                           q->timeout - (clock() - q->now),
-                           e,
-                           q->data);
-                continue;
-            }
+            event_push(ev->timeout - time_elapsed,
+                       ev->callback,
+                       ev->ctx);
+            continue;
         }
-        switch (e->type)
-        {
-        case EV_TEXT:
-        {
-            struct text_event_data *t_ev = &e->data.text;
-            for (uint8_t i = 0; i < t_ev->lines; i++)
-                display_string(t_ev->string[i]);
-            break;
-        }
-        case EV_ACTION:
-            e->data.action.action_fn(q->data);
-            break;
-        }
+        ev->callback(ev->ctx);
     }
 }
 
 /** Event Functions */
 
-void player_fracture_sanity(void *arg)
+void ev_render_text(const char **strings, uint8_t count)
+{
+    for (uint8_t idx = 0; idx < count; idx++)
+        // replace with whatever string rendering logic is needed
+        render_text(strings[idx]);
+}
+
+void player_fracture_sanity_fn(void *arg)
 {
     struct Player *player = (struct Player *)arg;
     player->sanity.shards--;
@@ -137,4 +86,25 @@ void player_fracture_sanity(void *arg)
     default:
         // do generic random level selection
     }
+}
+
+void render_gameover_text_fn(void *arg)
+{
+    (void)arg;
+    const char *strings[7] = {
+        "As the darkness closes around you...",
+        "You find yourself strangely at peace.",
+        "You can't remember what you were running from.", "You can't remember why you were running.",
+        "There is no reality.",
+        "There is only...",
+        "Void."};
+    ev_render_text(strings, 7);
+}
+
+void shard_collected_fn(void *arg)
+{
+    (void)arg;
+    const char *strings[1] = {
+        "Your thoughts become a bit clearer."};
+    ev_render_text(strings, 1);
 }
