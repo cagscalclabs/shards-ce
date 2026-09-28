@@ -11,7 +11,7 @@ typedef void (*event_callback_fn)(void *ctx);
  * @param callback  Function to run after @b timeout ms.
  * @param ctx       Opague pointer to pass to @b callback.
  */
-void event_push(uint32_t timeout,
+bool event_push(uint32_t timeout,
                 event_callback_fn callback,
                 void *ctx);
 

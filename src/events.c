@@ -94,7 +94,8 @@ void render_gameover_text_fn(void *arg)
     const char *strings[7] = {
         "As the darkness closes around you...",
         "You find yourself strangely at peace.",
-        "You can't remember what you were running from.", "You can't remember why you were running.",
+        "You can't remember what you were running from.",
+        "You can't remember why you were running.",
         "There is no reality.",
         "There is only...",
         "Void."};
