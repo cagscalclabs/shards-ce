@@ -10,8 +10,13 @@ struct Player
     void (*move)(uint8_t);
     void (*turn)(uint8_t);
     void (*interact)(void);
-    unsigned int sanity;
+    struct Sanity
+    {
+        uint8_t shards;
+        uint24_t sanity;
+    } sanity;
 };
+extern struct Player player;
 
 enum _player_move_direction {
     PLAYER_MOVE_FORWARD,

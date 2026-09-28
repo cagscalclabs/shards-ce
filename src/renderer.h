@@ -1,3 +1,9 @@
+/**
+ * Binary Space Partitioning Renderer
+ * by beckadamtheinventor
+ * (see asm/*)
+ */
+
 #ifndef RENDERER_H
 #define RENDERER_H
 

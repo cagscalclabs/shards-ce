@@ -12,6 +12,8 @@
 #include <stdbool.h>
 #include <graphx.h>
 
+#include "events.h"
+
 struct Tile {
 
 };
@@ -25,7 +27,9 @@ int main(void)
         // tick_start()
         // render
         // keypresses
-        // tick_end();
+
+        /** End of tick processes */
+        event_dispatch();
         tick++;
     } while(!exit_game);
 

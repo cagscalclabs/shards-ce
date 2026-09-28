@@ -1,0 +1,15 @@
+{
+    "configurations": [
+        {
+            "name": "CE Toolchain",
+            "includePath": [
+                "${workspaceFolder}/**",
+                "/Users/acagliano/CEdev/include"
+            ],
+            "compilerPath": "/Users/acagliano/CEdev/bin/ez80-clang",
+            "cStandard": "c11",
+            "intelliSenseMode": "clang-x86"
+        }
+    ],
+    "version": 4
+}
