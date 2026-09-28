@@ -1,0 +1,35 @@
+#ifndef EVENTS_H
+#define EVENTS_H
+
+#include <stdint.h>
+
+enum _event_types {
+    EV_TEXT,
+    EV_ACTION
+};
+
+enum _events_list
+{
+    EV_GAMEOVER,
+    EV_NUM_EVENTS
+};
+
+struct text_event_data {
+    uint8_t lines;
+    const char **string;
+};
+
+struct action_event_data {
+    void (*action_fn)();
+};
+
+struct event {
+    uint8_t type;
+    union
+    {
+        struct text_event_data text;
+        struct action_event_data action;
+    } data;
+};
+
+#endif
