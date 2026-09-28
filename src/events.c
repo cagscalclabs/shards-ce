@@ -15,7 +15,7 @@ const char *shard_collected_text[1] = {
     "Your thoughts become a bit clearer."};
 
 /** Forward Declarations (for structs) */
-void player_fracture_sanity(void);
+event_action_fn player_fracture_sanity;
 
 /** Structs */
 struct event sanity_fracture = {
@@ -41,8 +41,27 @@ struct event_data *events[EV_NUM_EVENTS] = {
     &shard_collected,
     &game_over};
 
+/** Event Dispatcher */
+void event_dispatch(struct event *ev)
+{
+    if (!ev)
+        return;
+    switch (ev->type)
+    {
+    case EV_TEXT:
+    {
+        struct text_event_data *t_ev = &ev->data.text;
+        for (uint8_t i = 0; i < t_ev->lines; i++)
+            display_string(t_ev->string[i]);
+        break;
+    }
+    case EV_ACTION:
+        break;
+    }
+}
+
 /** Event Functions */
 
-void player_fracture_sanity(void) {
-
+void player_fracture_sanity(NULL)
+{
 }

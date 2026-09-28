@@ -16,13 +16,15 @@ enum _events_list
     EV_NUM_EVENTS
 };
 
+typedef void (*event_action_fn)(void *ctx);
+
 struct text_event_data {
     uint8_t lines;
     const char **string;
 };
 
 struct action_event_data {
-    void (*action_fn)();
+    event_action_fn action_fn;
 };
 
 struct event {
