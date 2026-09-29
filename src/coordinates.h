@@ -3,11 +3,15 @@
 
 #include <stdint.h>
 
-struct vector
+typedef struct coordinate
 {
-    uint8_t x, y;
-    uint8_t theta;
-};
+    uint24_t x, z;
+} coordinate_t;
 
+typedef struct vector
+{
+    uint24_t x, z;
+    uint8_t r;
+} vector_t;
 
 #endif

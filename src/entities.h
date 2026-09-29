@@ -7,9 +7,8 @@
 struct Entity
 {
     uint8_t entity_type;
-    struct vector pos;
-    void (*move)(uint8_t);
-    void (*interact)(void);
+    coordinate_t pos;
+    struct Entity *next;
 };
 
 enum _entity_types {

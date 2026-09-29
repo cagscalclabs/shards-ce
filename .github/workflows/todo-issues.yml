@@ -1,0 +1,28 @@
+name: Sync TODO issues
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: todo-issues
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Scan the latest default-branch state, including on reruns.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Sync issues with source comments
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/todo_issues.py

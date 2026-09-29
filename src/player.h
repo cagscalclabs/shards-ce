@@ -6,11 +6,8 @@
 
 struct Player
 {
-    struct vector pos;
-    void (*move)(uint8_t);
-    void (*turn)(uint8_t);
-    void (*interact)(void);
-    struct Sanity
+    vector_t pos;
+    struct
     {
         uint8_t shards;
         uint24_t sanity;
