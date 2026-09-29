@@ -1,18 +1,8 @@
-# Shards-CE
+# Shards-CE Attribution
 
-## Attribution
+Unless otherwise stated, code written by Anthony Cagliano (alias: ACagliano / CagsCalcLabs).
 
-Attribution is provided here to specific individuals (or tools) who provided
-or contributed to development of this project. Unless otherwise stated below,
-code written by Anthony Cagliano (alias: ACagliano) & *CagsCalcLabs*.
-
-**BSP Level Renderer**:
-    File(s): renderer.h, asm/*
-    Author: beckadamtheinventor
-    Sub-Attribution:
-        - credit ICE compiler by Peter Tillema https://github.com/PeterTillema/ICE/blob/master/src/asm/sincos.asm
-
-**BSP Level Generator**:
-    File(s): level.c
-    Author: Claude Sonnet 4.6 Medium (from TODO/spec notes)
-
+| Component           | File(s)               | Author              | Notes                                                                                                                    |
+| ------------------- | --------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| BSP Level Renderer  | `renderer.h`, `asm/*` | beckadamtheinventor | Sin/cos table credit: [Peter Tillema (ICE compiler)](https://github.com/PeterTillema/ICE/blob/master/src/asm/sincos.asm) |
+| BSP Level Generator | `level.c`             | Claude Sonnet 4.6   | From TODO/spec notes                                                                                                     |
