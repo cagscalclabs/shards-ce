@@ -8,6 +8,12 @@
 struct Level level = {0};
 uint24_t g_seed;
 
+static const struct LevelPreset default_preset = {
+    .width = {.min = 96, .max = 128},
+    .height = {.min = 96, .max = 128},
+    .wall_density = {.min = 32, .max = 128},
+};
+
 /* ── Dynamic memory pools ────────────────────────────────────────────────── */
 
 static BSPTree *node_pool;
@@ -227,17 +233,20 @@ bool level_bsptree_generate(
     return true;
 }
 
-typedef enum _level_type
-{
-    BSPTREE
-} level_t;
-
 bool level_generate(level_t type,
-                    uint24_t width,
-                    uint24_t height,
-                    uint8_t wall_density,
+                    const struct LevelPreset *preset,
                     level_gen_callback_fn callback)
 {
+    const struct LevelPreset *g_preset = preset ? preset : &default_preset;
+    if (g_preset->width.min == 0 || g_preset->height.min == 0 ||
+        g_preset->width.min > g_preset->width.max ||
+        g_preset->height.min > g_preset->height.max ||
+        g_preset->wall_density.min > g_preset->wall_density.max)
+        return false;
+
+    uint24_t width = g_preset->width.min + random() % (g_preset->width.max - g_preset->width.min + 1);
+    uint24_t height = g_preset->height.min + random() % (g_preset->height.max - g_preset->height.min + 1);
+    uint8_t wall_density = g_preset->wall_density.min + random() % (g_preset->wall_density.max - g_preset->wall_density.min + 1);
     switch (type)
     {
     case BSPTREE:
@@ -256,4 +265,103 @@ void level_unload(void)
 {
     pools_free();
     level.map = NULL;
+}
+
+/* Size of the level struct fields we persist — excludes the map pointer */
+#define LEVEL_SAVE_SIZE (sizeof(level_t) + sizeof(uint24_t) * 3 + sizeof(uint8_t) + sizeof(void *))
+
+bool level_save(void *file)
+{
+    FILE *f = (FILE *)file;
+    if (!f)
+        return false;
+
+    /* Write level metadata (type, seed, w, h, wall_density) — skip map/entity pointers */
+    if (fwrite(&level.type, sizeof(level.type), 1, f) != 1)
+        return false;
+    if (fwrite(&level.seed, sizeof(level.seed), 1, f) != 1)
+        return false;
+    if (fwrite(&level.w, sizeof(level.w), 1, f) != 1)
+        return false;
+    if (fwrite(&level.h, sizeof(level.h), 1, f) != 1)
+        return false;
+    if (fwrite(&level.wall_density, sizeof(level.wall_density), 1, f) != 1)
+        return false;
+
+    /* Walk entity linked list — write count then each entity */
+    uint8_t entity_count = 0;
+    for (struct Entity *e = level.entity; e; e = e->next)
+        entity_count++;
+    if (fwrite(&entity_count, sizeof(entity_count), 1, f) != 1)
+        return false;
+    for (struct Entity *e = level.entity; e; e = e->next)
+    {
+        /* Write entity fields only — skip the next pointer */
+        if (fwrite(&e->entity_type, sizeof(e->entity_type), 1, f) != 1)
+            return false;
+        if (fwrite(&e->pos, sizeof(e->pos), 1, f) != 1)
+            return false;
+    }
+
+    return true;
+}
+
+bool level_load(void *file)
+{
+    FILE *f = (FILE *)file;
+    if (!f)
+        return false;
+
+    /* Read level metadata */
+    if (fread(&level.type, sizeof(level.type), 1, f) != 1)
+        return false;
+    if (fread(&level.seed, sizeof(level.seed), 1, f) != 1)
+        return false;
+    if (fread(&level.w, sizeof(level.w), 1, f) != 1)
+        return false;
+    if (fread(&level.h, sizeof(level.h), 1, f) != 1)
+        return false;
+    if (fread(&level.wall_density, sizeof(level.wall_density), 1, f) != 1)
+        return false;
+
+    /* Regenerate map from saved parameters */
+    levelgen_set_seed(level.seed);
+    const struct LevelPreset saved_preset = {
+        .width = {.min = level.w, .max = level.w},
+        .height = {.min = level.h, .max = level.h},
+        .wall_density = {.min = level.wall_density, .max = level.wall_density},
+    };
+    if (!level_generate(level.type, &saved_preset, NULL))
+        return false;
+
+    /* Read entities and rebuild linked list */
+    uint8_t entity_count;
+    if (fread(&entity_count, sizeof(entity_count), 1, f) != 1)
+        return false;
+    level.entity = NULL;
+    struct Entity *prev = NULL;
+    for (uint8_t i = 0; i < entity_count; i++)
+    {
+        struct Entity *e = malloc(sizeof(struct Entity));
+        if (!e)
+            return false;
+        if (fread(&e->entity_type, sizeof(e->entity_type), 1, f) != 1)
+        {
+            free(e);
+            return false;
+        }
+        if (fread(&e->pos, sizeof(e->pos), 1, f) != 1)
+        {
+            free(e);
+            return false;
+        }
+        e->next = NULL;
+        if (prev)
+            prev->next = e;
+        else
+            level.entity = e;
+        prev = e;
+    }
+
+    return true;
 }

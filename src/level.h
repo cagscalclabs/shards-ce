@@ -6,19 +6,22 @@
 #include "renderer.h"
 #include "entities.h"
 
-/** Holds current level data. */
-struct Level
-{
-    int24_t num;
-    BSPTree *map;
-    struct Entity *entity;
-};
-extern struct Level level;
-
 typedef enum _level_type
 {
     BSPTREE
 } level_t;
+
+/** Holds current level data. */
+struct Level
+{
+    level_t type;
+    uint24_t seed;
+    uint24_t w, h;
+    uint8_t wall_density;
+    struct Entity *entity;
+    void *map;
+};
+extern struct Level level;
 
 /**
  * Callback fired after each BSP split during generation.
@@ -43,16 +46,45 @@ bool level_bsptree_generate(
     uint24_t seed,
     level_gen_callback_fn callback);
 
-/** Convenience wrapper — uses the seed set by levelgen_set_seed. */
+struct LevelPreset
+{
+    struct
+    {
+        uint24_t min;
+        uint24_t max;
+    } width;
+    struct
+    {
+        uint24_t min;
+        uint24_t max;
+    } height;
+    struct
+    {
+        uint8_t min;
+        uint8_t max;
+    } wall_density;
+};
+
+/** Uses inclusive preset ranges (NULL selects defaults) and the current seed. */
 bool level_generate(level_t type,
-                    uint24_t width,
-                    uint24_t height,
-                    uint8_t wall_density,
+                    const struct LevelPreset *preset,
                     level_gen_callback_fn callback);
 
 void levelgen_set_seed(uint24_t seed);
 
 /** Free all level memory. Call before generating a new level or on exit. */
 void level_unload(void);
+
+/**
+ * Save the current level seed to an open file handle.
+ * The level can be fully reconstructed from the seed alone.
+ */
+bool level_save(void *file);
+
+/**
+ * Load a level seed from an open file handle and regenerate the level.
+ * @note Calls level_generate internally — level.type must be set beforehand.
+ */
+bool level_load(void *file);
 
 #endif

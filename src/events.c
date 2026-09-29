@@ -1,7 +1,9 @@
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/util.h>
 #include "events.h"
 #include "player.h"
+#include "level.h"
 
 /** Event struct */
 struct Event
@@ -17,6 +19,8 @@ struct Event event_queue[EVENTS_QUEUE_MAX] = {0};
 uint8_t ev_write_idx = 0;
 uint8_t ev_read_idx = 0;
 uint8_t ev_queue_len = 0;
+
+level_gen_callback_fn glitch_screen_fn;
 
 bool event_push(uint32_t timeout,
                 event_callback_fn callback,
@@ -75,6 +79,8 @@ void player_fracture_sanity_fn(void *arg)
     struct Player *player = (struct Player *)arg;
     player->sanity.shards--;
     player->sanity.sanity = 0;
+    level_unload();
+    levelgen_set_seed((uint24_t)random());
     switch (player->sanity.shards)
     {
     case 0:
@@ -84,7 +90,8 @@ void player_fracture_sanity_fn(void *arg)
         // do Level ! transition
         break;
     default:
-        // do generic random level selection
+        // 128 * 128 map, random wall density 32-128, with glitching screen effect
+        level_generate(BSPTREE, NULL, glitch_screen_fn);
     }
 }
 
@@ -108,4 +115,12 @@ void shard_collected_fn(void *arg)
     const char *strings[1] = {
         "Your thoughts become a bit clearer."};
     ev_render_text(strings, 1);
+}
+
+void glitch_screen_fn(BSPTree *node, uint8_t depth)
+{
+    (void)node;
+    (void)depth;
+    // make the screen appear like the random LCD tearing glitch
+    // noise generator/HSV static?
 }

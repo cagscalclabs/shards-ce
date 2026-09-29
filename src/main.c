@@ -8,10 +8,13 @@
  *--------------------------------------
 */
 
+#include <ti/getcsc.h>
+#include <sys/util.h>
+#include <sys/rtc.h>
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <graphx.h>
-#include <ti/getcsc.h>
 #include <fileioc.h>
 
 #include "events.h"
@@ -21,9 +24,11 @@
 
 bool save_game(void);
 bool load_game(void);
+const char *savename = "Shards";
 
 int main(void)
 {
+    srandom(rtc_Time());
     gfx_Begin();
     if (!load_game())
         init_new_game();
@@ -87,18 +92,46 @@ exit:
 
 bool save_game(void)
 {
-    /** TODO: Save:
-     * 1. player struct
-     * 2. level struct, including serialized BSPTree and Entity linked list
-     */
+    bool status = false;
+    FILE *f;
+    f = fopen(savename, "w+");
+    if (!f)
+        return false;
+
+    // save player first
+    if (fwrite(&player, sizeof(struct Player), 1, f) != 1)
+        goto error;
+
+    // then save level
+    if (!level_save(f))
+        goto error;
+
+    status = true;
+error:
+    fclose(f);
+    return status;
 }
 
 bool load_game(void)
 {
-    /** TODO: Load:
-     * 1. player struct into memory
-     * 2. level struct, load serialized BSP and Entity list into memory
-     */
+    bool status = false;
+    FILE *f;
+    f = fopen(savename, "r");
+    if (!f)
+        return false;
+
+    // read player struct
+    if (fread(&player, sizeof(struct Player), 1, f) != 1)
+        goto error;
+
+    // load level params from save
+    if (level_load(f))
+        goto error;
+
+    status = true;
+error:
+    fclose(f);
+    return status;
 }
 
 void init_new_game(void)
