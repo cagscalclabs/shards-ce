@@ -15,6 +15,11 @@ struct Level
 };
 extern struct Level level;
 
+typedef enum _level_type
+{
+    BSPTREE
+} level_t;
+
 /**
  * Callback fired after each BSP split during generation.
  * @param node  The node just created.
@@ -38,7 +43,16 @@ bool level_bsptree_generate(
     uint24_t seed,
     level_gen_callback_fn callback);
 
-/** Convenience wrapper with default 64x64 map and a fixed seed. */
-bool level_generate(uint8_t wall_density);
+/** Convenience wrapper — uses the seed set by levelgen_set_seed. */
+bool level_generate(level_t type,
+                    uint24_t width,
+                    uint24_t height,
+                    uint8_t wall_density,
+                    level_gen_callback_fn callback);
+
+void levelgen_set_seed(uint24_t seed);
+
+/** Free all level memory. Call before generating a new level or on exit. */
+void level_unload(void);
 
 #endif

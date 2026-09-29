@@ -1,42 +1,84 @@
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "level.h"
 
 struct Level level = {0};
+uint24_t g_seed;
 
-/* ── Static memory pools ─────────────────────────────────────────────────── */
+/* ── Dynamic memory pools ────────────────────────────────────────────────── */
 
-#define BSP_NODE_POOL_SIZE   64
-#define BSP_LEAF_POOL_SIZE   32
-#define WALL_POOL_SIZE       128
+static BSPTree *node_pool;
+static BSPLeaf *leaf_pool;
+static WallSegment *wall_pool;
 
-static BSPTree    node_pool[BSP_NODE_POOL_SIZE];
-static BSPLeaf    leaf_pool[BSP_LEAF_POOL_SIZE];
-static WallSegment wall_pool[WALL_POOL_SIZE];
+static uint24_t node_pool_size;
+static uint24_t leaf_pool_size;
+static uint24_t wall_pool_size;
 
-static uint8_t node_count;
-static uint8_t leaf_count;
-static uint8_t wall_count;
+static uint24_t node_count;
+static uint24_t leaf_count;
+static uint24_t wall_count;
+
+static bool pools_alloc(uint24_t width, uint24_t height, uint8_t wall_density)
+{
+    uint24_t splits = width + height; /* upper bound on total splits  */
+    node_pool_size = 2 * splits;      /* internal nodes + leaf nodes  */
+    leaf_pool_size = splits;          /* ~half the nodes are leaves    */
+    wall_pool_size = (uint24_t)((uint32_t)splits * wall_density / 255) + 1;
+
+    node_pool = malloc(node_pool_size * sizeof(BSPTree));
+    leaf_pool = malloc(leaf_pool_size * sizeof(BSPLeaf));
+    wall_pool = malloc(wall_pool_size * sizeof(WallSegment));
+
+    if (!node_pool || !leaf_pool || !wall_pool)
+    {
+        free(node_pool);
+        node_pool = NULL;
+        free(leaf_pool);
+        leaf_pool = NULL;
+        free(wall_pool);
+        wall_pool = NULL;
+        return false;
+    }
+    memset(node_pool, 0, node_pool_size * sizeof(BSPTree));
+    memset(leaf_pool, 0, leaf_pool_size * sizeof(BSPLeaf));
+    memset(wall_pool, 0, wall_pool_size * sizeof(WallSegment));
+    return true;
+}
+
+static void pools_free(void)
+{
+    free(node_pool);
+    node_pool = NULL;
+    free(leaf_pool);
+    leaf_pool = NULL;
+    free(wall_pool);
+    wall_pool = NULL;
+}
 
 /* ── Pool allocators ─────────────────────────────────────────────────────── */
 
 static BSPTree *alloc_node(void)
 {
-    if (node_count >= BSP_NODE_POOL_SIZE) return NULL;
+    if (node_count >= node_pool_size)
+        return NULL;
     return &node_pool[node_count++];
 }
 
 static BSPLeaf *alloc_leaf(void)
 {
-    if (leaf_count >= BSP_LEAF_POOL_SIZE) return NULL;
+    if (leaf_count >= leaf_pool_size)
+        return NULL;
     return &leaf_pool[leaf_count++];
 }
 
 static WallSegment *alloc_wall(void)
 {
-    if (wall_count >= WALL_POOL_SIZE) return NULL;
+    if (wall_count >= wall_pool_size)
+        return NULL;
     return &wall_pool[wall_count++];
 }
 
@@ -163,25 +205,55 @@ bool level_bsptree_generate(
     uint24_t seed,
     level_gen_callback_fn callback)
 {
-    /* Reset pools */
+    pools_free(); /* release any previous level */
+
+    if (!pools_alloc(width, height, wall_density))
+        return false;
+
     node_count = 0;
     leaf_count = 0;
     wall_count = 0;
-    memset(node_pool, 0, sizeof(node_pool));
-    memset(leaf_pool, 0, sizeof(leaf_pool));
-    memset(wall_pool, 0, sizeof(wall_pool));
 
     rng_seed(seed);
 
     BSPTree *root = bsp_partition(0, 0, width, height, 0, wall_density, callback);
     if (!root)
+    {
+        pools_free();
         return false;
+    }
 
     level.map = root;
     return true;
 }
 
-bool level_generate(uint8_t wall_density)
+typedef enum _level_type
 {
-    return level_bsptree_generate(64, 64, wall_density, 0xBEEF, NULL);
+    BSPTREE
+} level_t;
+
+bool level_generate(level_t type,
+                    uint24_t width,
+                    uint24_t height,
+                    uint8_t wall_density,
+                    level_gen_callback_fn callback)
+{
+    switch (type)
+    {
+    case BSPTREE:
+        return level_bsptree_generate(width, height, wall_density, g_seed, callback);
+    default:
+        return false;
+    }
+}
+
+void levelgen_set_seed(uint24_t seed)
+{
+    g_seed = seed;
+}
+
+void level_unload(void)
+{
+    pools_free();
+    level.map = NULL;
 }
