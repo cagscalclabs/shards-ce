@@ -20,15 +20,13 @@
 #include "level.h"
 
 bool save_game(void);
-bool load_game();
+bool load_game(void);
 
 int main(void)
 {
-    /* TODO: Once the save schema is finalized, load the player and level
-     * data from the save AppVar. Parse the sequential BSP tree data into
-     * allocated nodes and leaves, restoring their links and wall data.
-     */
     gfx_Begin();
+    if (!load_game())
+        init_new_game();
     bool exit_game = false;
     bool frame_dirty = true;
     bool save_needed = false;
@@ -100,5 +98,12 @@ bool load_game(void)
     /** TODO: Load:
      * 1. player struct into memory
      * 2. level struct, load serialized BSP and Entity list into memory
+     */
+}
+
+void init_new_game(void)
+{
+    /** TODO: Init new game.
+     * Figure out what things need to be set to default values and do it.
      */
 }
