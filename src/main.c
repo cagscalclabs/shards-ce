@@ -58,6 +58,7 @@ int main(void)
             rotate_xz(&x, &z, player.pos.r);
             player.pos.x += x;
             player.pos.z += z;
+            frame_dirty |= 1;
         }
         if (key == sk_Clear)
             exit_game |= 1;

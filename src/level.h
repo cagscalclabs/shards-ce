@@ -11,6 +11,25 @@ typedef enum _level_type
     BSPTREE
 } level_t;
 
+struct LevelConfig
+{
+
+    struct
+    {
+        uint8_t count;
+        uint8_t *data[];
+    } sprite_walls;
+    struct
+    {
+
+    } sprite_ceiling;
+    struct
+    {
+
+    } sprite_floor;
+    struct LevelPreset *preset;
+};
+
 /** Holds current level data. */
 struct Level
 {
@@ -46,6 +65,7 @@ bool level_bsptree_generate(
     uint24_t seed,
     level_gen_callback_fn callback);
 
+/** @brief Contains min/max data for map generation. */
 struct LevelPreset
 {
     struct

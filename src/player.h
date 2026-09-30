@@ -15,19 +15,4 @@ struct Player
 };
 extern struct Player player;
 
-enum _player_move_direction {
-    PLAYER_MOVE_FORWARD,
-    PLAYER_MOVE_BACKWARD
-};
-
-enum _player_turn_direction {
-    PLAYER_TURN_LEFT,
-    PLAYER_TURN_RIGHT
-};
-
-void player_move_fn(uint8_t direction);
-void player_turn_fn(uint8_t direction);
-void player_interact_fn(void);
-
-
 #endif

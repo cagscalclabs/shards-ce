@@ -14,6 +14,8 @@ static const struct LevelPreset default_preset = {
     .wall_density = {.min = 32, .max = 128},
 };
 
+/* –– Level Data –––––––––––––––––––––––––––––––––––––––––––––– */
+
 /* ── Dynamic memory pools ────────────────────────────────────────────────── */
 
 static BSPTree *node_pool;
