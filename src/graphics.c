@@ -2,45 +2,65 @@
 #include <sys/util.h>
 #include "graphics.h"
 
+/** –– Game Palette –––––––––––––––––––––––––––––––––––– */
+
+uint8_t palette[] = {
+    /**
+     * Main game palette.
+     */
+};
+
 /** –– Ceiling Color Groups –––––––––––––––––––––––––––– */
 uint8_t ceiling_general[] = {
 
 };
 
+uint8_t ceiling_industrial[] = {
+
+};
+
+uint8_t ceiling_ocean[] = {
+
+};
+
 /** –– Wall Color Groups –––––––––––––––––––––––––––– */
-uint8_t walls_level0[] = {
+uint8_t wall_level0[] = {
 
 };
 
-uint8_t walls_plants[] = {
+uint8_t wall_plants[] = {
 
 };
 
-uint8_t walls_pools[] = {
+uint8_t wall_pools[] = {
 
 };
 
-uint8_t walls_industrial[] = {
+uint8_t wall_industrial[] = {
 
 };
 
-uint8_t walls_stone[] = {
+uint8_t wall_stone[] = {
 
 };
 
-uint8_t walls_wooden[] = {
+uint8_t wall_wooden[] = {
 
 };
 
-uint8_t walls_tech[] = {
+uint8_t wall_tech[] = {
 
 };
 
-uint8_t walls_glitch[] = {
+uint8_t wall_glitch[] = {
 
 };
 
-uint8_t walls_void[] = {
+uint8_t wall_void[] = {
+
+};
+
+uint8_t wall_bookshelves[] = {
 
 };
 
@@ -86,3 +106,59 @@ uint8_t colorlist_select(struct ColorList *colorlist) {
     }
     return colorlist->colors[0];
 }
+
+struct LevelColors colors_level0 = {
+    .ceiling = {
+        .count = sizeof(ceiling_general),
+        .colors = ceiling_general,
+        .probs = NULL},
+    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
+    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+
+struct LevelColors colors_the_library = {
+    .ceiling = {
+        .count = sizeof(ceiling_general),
+        .colors = ceiling_general,
+        .probs = NULL},
+    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
+    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+
+struct LevelColors colors_the_end = {
+    .ceiling = {
+        .count = sizeof(ceiling_general),
+        .colors = ceiling_general,
+        .probs = NULL},
+    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
+    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+
+struct LevelColors colors_infinite_staircase = {
+    .ceiling = {
+        .count = sizeof(ceiling_general),
+        .colors = ceiling_general,
+        .probs = NULL},
+    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
+    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+
+struct LevelColors colors_run_for_your_life = {
+    .ceiling = {
+        .count = sizeof(ceiling_general),
+        .colors = ceiling_general,
+        .probs = NULL},
+    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
+    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+
+struct LevelColors colors_the_void = {
+    .ceiling = {
+        .count = sizeof(ceiling_general),
+        .colors = ceiling_general,
+        .probs = NULL},
+    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
+    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+
+struct LevelColors *levels[] = {
+    &colors_level0,
+    &colors_the_library,
+    &colors_the_end,
+    &colors_infinite_staircase,
+    &colors_run_for_your_life,
+    &colors_the_void};
