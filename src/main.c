@@ -1,143 +1,211 @@
-/*
- *--------------------------------------
- * Program Name: SHARDS
- * Author: Anthony Cagliano
- * Author: Adam "beckadamtheinventor" Beckingham
- * License: 
- * Description:
- *--------------------------------------
-*/
-
-#include <ti/getcsc.h>
-#include <sys/util.h>
-#include <sys/rtc.h>
-
-#include <stdint.h>
-#include <stdbool.h>
+#include "save.h"
 #include <graphx.h>
-#include <fileioc.h>
-
+#include <keypadc.h>
+#include <sys/rtc.h>
+#include <sys/timers.h>
+#include <time.h>
 #include "events.h"
-#include "player.h"
 #include "renderer.h"
-#include "level.h"
+#include "library.h"
+#include "stairs.h"
+#include <string.h>
 
-bool save_game(void);
-bool load_game(void);
-const char *savename = "Shards";
+static enum Action input(void) {
+    if (kb_Data[1] & kb_2nd) return SECOND;
+    if (kb_Data[6] & kb_Enter) return USE;
+    if (kb_Data[7] & kb_Up) return FORWARD;
+    if (kb_Data[7] & kb_Down) return BACK;
+    if (kb_Data[7] & kb_Left) return LEFT;
+    if (kb_Data[7] & kb_Right) return RIGHT;
+    for (unsigned i = 1; i <= 7; ++i)
+        if (kb_Data[i]) return OTHER;
+    return IDLE;
+}
 
-int main(void)
-{
-    srandom(rtc_Time());
-    gfx_Begin();
-    if (!load_game())
-        init_new_game();
-    bool exit_game = false;
-    bool frame_dirty = true;
-    bool save_needed = false;
-    uint64_t tick = 0;
+static enum Action wait_press(void) {
     do {
-        // tick_start()
+        kb_Scan();
+        delay(8);
+    } while (input() != IDLE);
+    do {
+        kb_Scan();
+        delay(8);
+    } while (input() == IDLE);
+    return kb_Data[6] & kb_Clear ? BACK_MENU : input();
+}
 
-        /** Begin keypress handling */
-        sk_key_t key = os_GetCSC();
-        if (key == sk_Right)
-        {
-            player.pos.r--;
-            frame_dirty |= 1;
+static bool title(bool saved) {
+    int first = saved ? 0 : 1, choice = first;
+    for (;;) {
+        menu_draw(TITLE, choice, saved);
+        enum Action a = wait_press();
+        if (a == BACK_MENU) return false;
+        if (a == FORWARD) choice = choice == first ? 4 : choice - 1;
+        if (a == BACK) choice = choice == 4 ? first : choice + 1;
+        if (a != USE) continue;
+        if (choice == 4) return false;
+        if (choice == 1 && saved) {
+            menu_draw(RESTART, 0, true);
+            if (wait_press() != USE) continue;
         }
-        if (key == sk_Left)
-        {
-            player.pos.r++;
-            frame_dirty |= 1;
+        if (choice <= 1) {
+            if (choice == 1) new_game(rtc_Time());
+            do
+                kb_Scan();
+            while (input() != IDLE);
+            return true;
         }
-        if (key == sk_Up || key == sk_Down)
-        {
-            int24_t x = 0;
-            int24_t z = (key == sk_Up) ? 1 : -1;
-            rotate_xz(&x, &z, player.pos.r);
-            player.pos.x += x;
-            player.pos.z += z;
-            frame_dirty |= 1;
-        }
-        if (key == sk_Clear)
-            exit_game |= 1;
-        if (key == sk_Enter)
-        {
-            /** TODO: Check if an entity exists within 1 block in the direction
-             * the player is facing.
-             */
-        }
-        /** End keypress handling */
+        menu_draw(choice == 2 ? CONTROLS : CREDITS, 0, saved);
+        wait_press();
+    }
+}
 
-        /** Begin end of tick processes */
-        event_dispatch();
-        if (frame_dirty)
-        {
-            // TODO: ask beck what the last arg is and maybe for an example
-            render_column_data(level.map, player.pos.x, 0, player.pos.z, player.pos.r, NULL);
-        }
-        tick++;
-    } while (!exit_game);
+#ifdef BENCHMARK
+static void benchmark(void) {
+    new_game(12345);
+    player.lost = 7;
+    clock_t start = clock();
+    for (int i = 0; i < 32; ++i)
+        enter(FIRST + i % 16);
+    clock_t gen = clock() - start;
+    start = clock();
+    for (int i = 0; i < 32; ++i) {
+        player.facing = i;
+        render();
+    }
+    gfx_Wait();
+    clock_t frames = clock() - start;
+    gfx_FillScreen(0);
+    gfx_SetTextXY(8, 80);
+    gfx_PrintString("32 maps, ticks ");
+    gfx_PrintUInt(gen, 1);
+    gfx_SetTextXY(8, 100);
+    gfx_PrintString("32 frames, ticks ");
+    gfx_PrintUInt(frames, 1);
+    gfx_SwapDraw();
+    delay(10000);
+}
+#endif
 
-exit:
-    if (save_needed)
-        if (!save_game())
-        {
-            gfx_PrintStringXY(0, 0, "error saving game");
-            os_GetKey();
-        }
+struct Repeat {
+    enum Action held;
+    clock_t last;
+    bool repeating;
+};
 
+static bool pressed(struct Repeat *state, enum Action key, clock_t now, unsigned rate) {
+    if (key != state->held) {
+        state->held = key;
+        state->repeating = false;
+    } else {
+        if (!rate) return false;
+        clock_t interval = CLOCKS_PER_SEC / (state->repeating ? rate : 5);
+        if (now - state->last < interval) return false;
+        state->repeating = true;
+        state->last = now - state->last >= 2 * interval ? now : state->last + interval;
+        return true;
+    }
+    state->last = now;
+    return key != IDLE;
+}
+
+int main(void) {
+    bool saved = load_game();
+    if (!saved)
+        message = "";
+    else if (level.stage == ZERO)
+        message = player.returns ? "A minute of silence." : "Every step takes you deeper";
+    else if (level.stage == INTRO) {
+        static const char *const hints[] = {
+            "Make coffee. ENTER to interact.", "Set the coffee on the desk.",
+            "Empty? Go back to the machine.", "Turn around. Find the door."};
+        message = hints[player.coffee];
+    } else
+        message = "Cyan: shard     Gold: Trace";
+    gfx_Begin();
+    gfx_SetDrawBuffer();
+    renderer_init();
+#ifdef BENCHMARK
+    benchmark();
     gfx_End();
-}
-
-bool save_game(void)
-{
-    bool status = false;
-    FILE *f;
-    f = fopen(savename, "w+");
-    if (!f)
-        return false;
-
-    // save player first
-    if (fwrite(&player, sizeof(struct Player), 1, f) != 1)
-        goto error;
-
-    // then save level
-    if (!level_save(f))
-        goto error;
-
-    status = true;
-error:
-    fclose(f);
-    return status;
-}
-
-bool load_game(void)
-{
-    bool status = false;
-    FILE *f;
-    f = fopen(savename, "r");
-    if (!f)
-        return false;
-
-    // read player struct
-    if (fread(&player, sizeof(struct Player), 1, f) != 1)
-        goto error;
-
-    // load level params from save
-    if (level_load(f))
-        goto error;
-
-    status = true;
-error:
-    fclose(f);
-    return status;
-}
-
-void init_new_game(void)
-{
-    /** TODO: Init new game.
-     * Figure out what things need to be set to default values and do it.
-     */
+    return 0;
+#endif
+    if (!title(saved)) {
+        gfx_End();
+        return 0;
+    }
+    struct Repeat movement = {0}, steering = {0};
+    clock_t last = clock();
+    bool dirty = true;
+    for (;;) {
+        kb_Scan();
+        if (kb_Data[6] & kb_Clear) {
+            gfx_Wait();
+            bool finished = false;
+            for (;;) {
+                if (save_game()) {
+                    finished = true;
+                    break;
+                }
+                menu_draw(WRITE_ERROR, 0, saved);
+                if (wait_press() == USE) continue;
+                do
+                    kb_Scan();
+                while (input() != IDLE);
+                last = clock();
+                dirty = true;
+                break;
+            }
+            if (finished) break;
+            continue;
+        }
+        enum Action key = input();
+        clock_t now = clock();
+        bool blink = (now >> 12) != (last >> 12);
+        static unsigned fraction;
+        uint32_t elapsed = (now - last) * 1000UL + fraction;
+        unsigned ms = elapsed / CLOCKS_PER_SEC;
+        fraction = elapsed % CLOCKS_PER_SEC;
+        last = now;
+        if (ms) {
+            dirty |= advance_time(ms, key != IDLE);
+        }
+        bool world = archive.page == CLOSED && level.stage <= RUN;
+        enum Action turn = IDLE;
+        if (world && key != SECOND && key != USE) {
+            unsigned arrows = kb_Data[7];
+            if (arrows & kb_Left)
+                turn = LEFT;
+            else if (arrows & kb_Right)
+                turn = RIGHT;
+            if (key == LEFT || key == RIGHT) key = IDLE;
+        }
+        if (pressed(&steering, turn, now, 11)) {
+            act(turn);
+            dirty = true;
+        }
+        unsigned rate = archive.page == CLOSED && (key == FORWARD || key == BACK) ? (world ? 10 : 6) : 0;
+        if (pressed(&movement, key, now, rate)) {
+            act(key);
+            dirty = true;
+        }
+        if (archive.page == CLOSED && (level.stage == VOID || level.stage == WON)) {
+            erase_game();
+            ending();
+            do
+                kb_Scan();
+            while (input() != IDLE);
+            do
+                kb_Scan();
+            while (input() == IDLE);
+            break;
+        }
+        if (level.stage == INTRO && player.coffee == REFILLED && blink) dirty = true;
+        if (blink && archive.page == CLOSED && level.hunter && animate_threat()) dirty = true;
+        if (dirty) render();
+        dirty = false;
+        delay(5);
+    }
+    gfx_End();
+    return 0;
 }

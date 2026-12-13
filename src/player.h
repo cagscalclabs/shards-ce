@@ -1,18 +1,13 @@
-#ifndef PLAYER_H
-#define PLAYER_H
+#pragma once
+#include "level.h"
 
-#include <stdint.h>
-#include "coordinates.h"
-
-struct Player
-{
-    vector_t pos;
-    struct
-    {
-        uint8_t shards;
-        uint24_t sanity;
-    } sanity;
+enum Coffee { EMPTY, FULL, SPILLED, REFILLED };
+enum Action { IDLE, FORWARD, BACK, LEFT, RIGHT, USE, OTHER, SECOND, BACK_MENU };
+struct Player {
+    uint16_t pos, steps;
+    uint8_t facing, lost, coffee, returns;
+    uint32_t seed;
 };
 extern struct Player player;
-
-#endif
+void new_game(uint32_t seed);
+void act(enum Action action);

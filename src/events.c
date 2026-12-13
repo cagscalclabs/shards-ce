@@ -1,126 +1,151 @@
-#include <stdbool.h>
-#include <stdint.h>
-#include <sys/util.h>
 #include "events.h"
-#include "player.h"
-#include "level.h"
+#include "camera.h"
+#include "entities.h"
+#include "library.h"
 
-/** Event struct */
-struct Event
-{
-    uint32_t timeout;
-    uint32_t now;
-    event_callback_fn callback;
-    void *ctx;
-};
+const char *message;
+const char *const poem[8] = {"As the darkness closes around you...",
+                             "You find yourself strangely at peace.",
+                             "You can't remember",
+                             "what you were running from.",
+                             "You can't remember why you were running.",
+                             "There is no reality.",
+                             "There is only...",
+                             "Void."};
+static uint32_t idle_ms;
+static unsigned chase_ms;
+static unsigned floor_ms;
+static unsigned silence_ms;
+void footstep(void) { silence_ms = 0; }
 
-#define EVENTS_QUEUE_MAX 256
-struct Event event_queue[EVENTS_QUEUE_MAX] = {0};
-uint8_t ev_write_idx = 0;
-uint8_t ev_read_idx = 0;
-uint8_t ev_queue_len = 0;
-
-level_gen_callback_fn glitch_screen_fn;
-
-bool event_push(uint32_t timeout,
-                event_callback_fn callback,
-                void *ctx)
-{
-    if (!callback)
-        return;
-
-    // populate struct fields
-    struct Event ev = {
-        .timeout = timeout,
-        .now = clock(),
-        .callback = callback,
-        .ctx = ctx};
-
-    // copy into queue
-    memcpy(&event_queue[ev_write_idx++], &ev, sizeof(struct Event));
-
-    ev_queue_len++; // update queue length
+// The building stops registering a motionless occupant. No threats on Zero.
+static unsigned stillness(void) {
+    return (idle_ms >= 14000) + (idle_ms >= 32000) + (idle_ms >= 46000) + (idle_ms >= 55000);
 }
 
-/** Event Dispatcher */
-void event_dispatch(void)
-{
-    for (;
-         ev_queue_len > 0;
-         ev_read_idx++, ev_queue_len--)
-    {
-        struct Event *ev = &event_queue[ev_read_idx];
+static unsigned distance_to_hunter(void) {
+    int x = (int)(player.pos % SIZE) - (int)(level.hunter % SIZE);
+    int y = (int)(player.pos / SIZE) - (int)(level.hunter / SIZE);
+    return x * x + y * y;
+}
 
-        // if timeout is not elapsed
-        // push event again with new remaining time
-        uint32_t time_elapsed = clock() - ev->now;
-        if (time_elapsed < ev->timeout)
-        {
-            event_push(ev->timeout - time_elapsed,
-                       ev->callback,
-                       ev->ctx);
-            continue;
+unsigned light_loss(void) {
+    if (level.stage == RUN) return 0;
+    if (level.stage == ZERO) return stillness();
+    if (!level.hunter) return 0;
+    unsigned d = distance_to_hunter();
+    return 1 + (player.lost >= 5) + (d <= 64) + (d <= 16);
+}
+
+const char *notice(void) {
+    static const char *const reports[] = {"Roots detected above the ceiling.",
+                                          "Pump running. Intake sealed.",
+                                          "Water level rising on the floor above.",
+                                          "Maintenance crew overdue by 19 years.",
+                                          "Skylight depth exceeds sensor range.",
+                                          "Cold room unlocked from inside.",
+                                          "Power draw continues after isolation.",
+                                          "Excavation resumed below foundation.",
+                                          "Your shift ended yesterday.",
+                                          "Boiler pressure rising. Tank empty.",
+                                          "Pool closed. Lane counter active.",
+                                          "Load on rafters increasing.",
+                                          "Intercom receiving its own reply.",
+                                          "Surface beacon out of range.",
+                                          "This wing was demolished.",
+                                          "Camera delay exceeds recording time."};
+    if (level.stage == ZERO) {
+        switch (stillness()) {
+        case 2:
+            return "Lighting control: no motion detected.";
+        case 3:
+            return "Occupancy revised from 1 to 0.";
+        case 4:
+            return "Please stand clear of the doors.";
+        default:
+            return message;
         }
-        ev->callback(ev->ctx);
+    }
+    if (level.stage == RUN) {
+        if (level.map[player.pos + ahead()]) return "Turn! Follow the cyan needle.";
+        return "RUN     Recover all seven pieces.";
+    }
+    if (level.hunter) {
+        unsigned d = distance_to_hunter();
+        if (d <= 16) return "Two occupants. One badge.";
+        if (d <= 64) return "Motion detected on this floor.";
+        if (floor_ms >= 4000 && floor_ms < 9500) return reports[level.stage - FIRST];
+        if (floor_ms >= 9500 && floor_ms < 14500) {
+            static const char *const hints[] = {"Shadow: keep moving.", "Observer: keep it in sight.",
+                                                "Listener: let your footsteps fade.",
+                                                "Mimic: trust the cyan needle."};
+            return hints[threat()];
+        }
+    }
+    return message;
+}
+
+void enter(uint8_t stage) {
+    level.stage = stage;
+    idle_ms = floor_ms = chase_ms = 0;
+    silence_ms = 3000;
+    generate();
+    message = "";
+    if (stage == INTRO) message = "Make coffee. ENTER to interact.";
+    if (stage == ZERO) {
+        message = !player.returns       ? "Every step takes you deeper"
+                  : player.returns == 1 ? "Where would a minute of silence lead?"
+                                        : "Stay still. Touch nothing for a minute.";
     }
 }
 
-/** Event Functions */
-
-void ev_render_text(const char **strings, uint8_t count)
-{
-    for (uint8_t idx = 0; idx < count; idx++)
-        // replace with whatever string rendering logic is needed
-        render_text(strings[idx]);
-}
-
-void player_fracture_sanity_fn(void *arg)
-{
-    struct Player *player = (struct Player *)arg;
-    player->sanity.shards--;
-    player->sanity.sanity = 0;
-    level_unload();
-    levelgen_set_seed((uint24_t)random());
-    switch (player->sanity.shards)
-    {
-    case 0:
-        // do Level The Void transition
-        break;
-    case 1:
-        // do Level ! transition
-        break;
-    default:
-        // 128 * 128 map, random wall density 32-128, with glitching screen effect
-        level_generate(BSPTREE, NULL, glitch_screen_fn);
+void fracture(void) {
+    if (++player.lost == MAX_LOST) {
+        enter(VOID);
+        return;
     }
+    if (player.lost == MAX_LOST - 1 && level.stage != RUN) {
+        enter(RUN);
+        return;
+    }
+    uint8_t next;
+    do
+        next = FIRST + roll(16);
+    while (next == level.stage);
+    enter(next);
+    message = "Cyan: shard     Gold: Trace";
 }
 
-void render_gameover_text_fn(void *arg)
-{
-    (void)arg;
-    const char *strings[7] = {
-        "As the darkness closes around you...",
-        "You find yourself strangely at peace.",
-        "You can't remember what you were running from.",
-        "You can't remember why you were running.",
-        "There is no reality.",
-        "There is only...",
-        "Void."};
-    ev_render_text(strings, 7);
-}
-
-void shard_collected_fn(void *arg)
-{
-    (void)arg;
-    const char *strings[1] = {
-        "Your thoughts become a bit clearer."};
-    ev_render_text(strings, 1);
-}
-
-void glitch_screen_fn(BSPTree *node, uint8_t depth)
-{
-    (void)node;
-    (void)depth;
-    // make the screen appear like the random LCD tearing glitch
-    // noise generator/HSV static?
+bool advance_time(unsigned ms, bool active) {
+    if (archive.page != CLOSED) return false;
+    if (level.stage == ZERO) {
+        unsigned before = stillness();
+        idle_ms = active ? 0 : idle_ms + ms;
+        if (idle_ms >= 60000) {
+            enter(END);
+            return true;
+        }
+        return before != stillness();
+    } else if (level.hunter) {
+        bool refresh = false;
+        if (floor_ms < 14500) {
+            unsigned before = floor_ms;
+            floor_ms += ms;
+            refresh = (before < 4000 && floor_ms >= 4000) || (before < 9500 && floor_ms >= 9500) ||
+                      floor_ms >= 14500;
+        }
+        if (silence_ms < 3000) silence_ms += ms;
+        if (!hunter_moves(silence_ms)) {
+            chase_ms = 0;
+            return refresh;
+        }
+        chase_ms += ms;
+        if (chase_ms >= pursuit_interval()) {
+            chase_ms = 0;
+            pursue();
+            return true;
+        }
+        return refresh;
+    }
+    return false;
 }

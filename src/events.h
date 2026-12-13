@@ -1,27 +1,11 @@
-#ifndef EVENTS_H
-#define EVENTS_H
+#pragma once
+#include "player.h"
 
-#include <stdint.h>
-
-typedef void (*event_callback_fn)(void *ctx);
-
-/**
- * @brief Push an event to the event queue
- * @param timeout   Time, in ms.
- * @param callback  Function to run after @b timeout ms.
- * @param ctx       Opague pointer to pass to @b callback.
- */
-bool event_push(uint32_t timeout,
-                event_callback_fn callback,
-                void *ctx);
-
-/** @brief Resolve all events on the queue
- * @note should only be called once per tick
- */
-void event_dispatch(void);
-
-event_callback_fn player_fracture_sanity_fn;
-event_callback_fn render_gameover_text_fn;
-event_callback_fn shard_collected_fn;
-
-#endif
+extern const char *message;
+extern const char *const poem[8];
+void enter(uint8_t stage);
+void fracture(void);
+bool advance_time(unsigned ms, bool active);
+void footstep(void);
+unsigned light_loss(void);
+const char *notice(void);

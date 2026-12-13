@@ -3,20 +3,36 @@
 
 #include <stdint.h>
 
-struct ColorList {
-    uint8_t count;
-    uint8_t *colors;
-    uint8_t *probs;
+enum color_options_mode
+{
+    COLOR_PICKER,
+    TEXTURE
+};
+
+struct ColorOptions
+{
+    uint8_t mode;
+    union
+    {
+        struct
+        {
+            uint8_t count;
+            uint8_t *colors;
+            uint8_t *probs;
+        } picker;
+        struct
+        {
+            uint8_t *sprite;
+        } texture;
+    } data;
 };
 
 struct LevelColors
 {
-    struct ColorList ceiling;
-    struct ColorList wall;
-    struct ColorList floor;
+    struct ColorOptions *ceiling;
+    struct ColorOptions *walls;
+    struct ColorOptions *floor;
 };
-
-uint8_t colorlist_select(struct ColorList *colorlist);
 
 /* –– Level Structs –––––––––––––––––––––––––––––––– */
 extern struct LevelColors *levels[];

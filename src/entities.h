@@ -1,20 +1,9 @@
-#ifndef ENTITIES_H
-#define ENTITIES_H
+#pragma once
+#include <stdbool.h>
 
-#include <stdint.h>
-#include "coordinates.h"
-
-struct Entity
-{
-    uint8_t entity_type;
-    coordinate_t pos;
-    struct Entity *next;
-};
-
-enum _entity_types {
-    ENTITY_NONE
-};
-
-#define MAX_ENTITIES 10
-
-#endif
+enum Threat { SHADOW, OBSERVER, LISTENER, MIMIC };
+enum Threat threat(void);
+unsigned pursuit_interval(void);
+bool can_see_hunter(void);
+bool hunter_moves(unsigned silence_ms);
+void pursue(void);

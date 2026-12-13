@@ -11,154 +11,141 @@ uint8_t palette[] = {
 };
 
 /** –– Ceiling Color Groups –––––––––––––––––––––––––––– */
-uint8_t ceiling_general[] = {
+uint8_t colors_ceiling_general[] = {
 
 };
 
-uint8_t ceiling_industrial[] = {
+uint8_t colors_ceiling_industrial[] = {
 
 };
 
-uint8_t ceiling_ocean[] = {
+uint8_t colors_ceiling_ocean[] = {
 
 };
 
 /** –– Wall Color Groups –––––––––––––––––––––––––––– */
-uint8_t wall_level0[] = {
+uint8_t colors_wall_level0[] = {
 
 };
 
-uint8_t wall_plants[] = {
+uint8_t colors_wall_plants[] = {
 
 };
 
-uint8_t wall_pools[] = {
+uint8_t colors_wall_pools[] = {
 
 };
 
-uint8_t wall_industrial[] = {
+uint8_t colors_wall_industrial[] = {
 
 };
 
-uint8_t wall_stone[] = {
+uint8_t colors_wall_stone[] = {
 
 };
 
-uint8_t wall_wooden[] = {
+uint8_t colors_wall_wooden[] = {
 
 };
 
-uint8_t wall_tech[] = {
+uint8_t colors_wall_tech[] = {
 
 };
 
-uint8_t wall_glitch[] = {
+uint8_t colors_wall_glitch[] = {
 
 };
 
-uint8_t wall_void[] = {
+uint8_t colors_wall_void[] = {
 
 };
 
-uint8_t wall_bookshelves[] = {
+uint8_t colors_wall_bookshelves[] = {
 
 };
 
 /** –– Floor Color Groups –––––––––––––––––––––––––––– */
-uint8_t floor_level0[] = {
+uint8_t colors_floor_level0[] = {
 
 };
 
-uint8_t floor_plants[] = {
+uint8_t colors_floor_plants[] = {
 
 };
 
-uint8_t floor_pools[] = {
+uint8_t colors_floor_pools[] = {
 
 };
 
-uint8_t floor_industrial[] = { // stone could be share this floor type
+uint8_t colors_floor_industrial[] = {
+    // stone could be share this floor type
 
 };
 
-uint8_t floor_wooden[] = {
+uint8_t colors_floor_wooden[] = {
 
 };
 
-uint8_t floor_tech[] = {
+uint8_t colors_floor_tech[] = {
 
 };
 
-uint8_t floor_glitch[] = {
+uint8_t colors_floor_glitch[] = {
 
 };
 
-uint8_t floor_void[] = {
+uint8_t colors_floor_void[] = {
 
 };
 
-uint8_t colorlist_select(struct ColorList *colorlist) {
-    if (!colorlist->probs)
-        return colorlist->colors[random() % colorlist->count];
-    for (int8_t i = colorlist->count - 1; i > 0; i--) {
-        if (random() % 100 < colorlist->probs[i])
-            return colorlist->colors[i];
-    }
-    return colorlist->colors[0];
-}
+/** –– Level 0 ––––––––––––––––––––––––––––––––––––––––– */
+struct ColorOptions level0_ceiling = {
+    .mode = COLOR_PICKER,
+    .data.picker = {
+        .count = sizeof(colors_ceiling_general),
+        .colors = colors_ceiling_general,
+        .probs = NULL}};
 
-struct LevelColors colors_level0 = {
-    .ceiling = {
-        .count = sizeof(ceiling_general),
-        .colors = ceiling_general,
-        .probs = NULL},
-    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
-    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+struct ColorOptions level0_walls = {
+    .mode = COLOR_PICKER,
+    .data.picker = {
+        .count = sizeof(colors_wall_level0),
+        .colors = colors_wall_level0,
+        .probs = NULL}};
 
-struct LevelColors colors_the_library = {
-    .ceiling = {
-        .count = sizeof(ceiling_general),
-        .colors = ceiling_general,
-        .probs = NULL},
-    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
-    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+struct ColorOptions level0_floor = {
+    .mode = COLOR_PICKER,
+    .data.picker = {
+        .count = sizeof(colors_floor_level0),
+        .colors = colors_floor_level0,
+        .probs = NULL}};
 
-struct LevelColors colors_the_end = {
-    .ceiling = {
-        .count = sizeof(ceiling_general),
-        .colors = ceiling_general,
-        .probs = NULL},
-    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
-    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+struct LevelColors colorinfo_level0 = {
+    .ceiling = &level0_ceiling,
+    .walls = &level0_walls,
+    .floor = &level0_floor};
 
-struct LevelColors colors_infinite_staircase = {
-    .ceiling = {
-        .count = sizeof(ceiling_general),
-        .colors = ceiling_general,
-        .probs = NULL},
-    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
-    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+/** –– Level The Library –––––––––––––––––––– */
+struct ColorOptions level_library_ceiling = {
+    .mode = COLOR_PICKER,
+    .data.picker = {
+        .count = sizeof(colors_ceiling_industrial),
+        .colors = colors_ceiling_industrial,
+        .probs = NULL}};
 
-struct LevelColors colors_run_for_your_life = {
-    .ceiling = {
-        .count = sizeof(ceiling_general),
-        .colors = ceiling_general,
-        .probs = NULL},
-    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
-    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+struct ColorOptions level_library_walls = {
+    .mode = TEXTURE,
+    .data.texture = {
+        .sprite = NULL}};
 
-struct LevelColors colors_the_void = {
-    .ceiling = {
-        .count = sizeof(ceiling_general),
-        .colors = ceiling_general,
-        .probs = NULL},
-    .wall = {.count = sizeof(wall_level0), .colors = wall_level0, .probs = NULL},
-    .floor = {.count = sizeof(floor_level0), .colors = floor_level0, .probs = NULL}};
+struct ColorOptions level_library_floor = {
+    .mode = COLOR_PICKER,
+    .data.picker = {
+        .count = sizeof(colors_floor_industrial),
+        .colors = colors_floor_industrial,
+        .probs = NULL}};
 
-struct LevelColors *levels[] = {
-    &colors_level0,
-    &colors_the_library,
-    &colors_the_end,
-    &colors_infinite_staircase,
-    &colors_run_for_your_life,
-    &colors_the_void};
+struct LevelColors level_library_colorinfo = {
+    .ceiling = &level_library_ceiling,
+    .walls = &level_library_walls,
+    .floor = &level_library_floor};

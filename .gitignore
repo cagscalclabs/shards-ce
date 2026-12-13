@@ -1,5 +1,55 @@
-/.cache
-/compile_commands.json
+# CEdev build outputs, release packages and convimg listings
+/bin/
+/obj/
+/art/convimg.yaml.lst
+*.o
+*.obj
+*.bc
+*.map
+*.8xp
+*.8ek
 
-obj
-bin
+# Calculator libraries, saved data and local CEmu files
+*.8xg
+*.8xv
+*.8xl
+*.rom
+*.cemu
+*.rgba
+
+# Internal art planning and spoiler screenshots
+/art/BRIEF.md
+/art/concept.png
+/art/roster.png
+/art/reference/
+
+# Local editor settings, compilation database and caches
+/.vscode/
+/.idea/
+/.cache/
+/compile_commands.json
+__pycache__/
+.pytest_cache/
+.venv/
+*.py[cod]
+*.dSYM/
+
+# OS metadata, temporary files and logs
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+*.bak
+*.log
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
