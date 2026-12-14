@@ -39,9 +39,10 @@ void build_ground(void) {
 }
 
 enum Material material_for(unsigned stage) {
-    static const enum Material materials[] = {OFFICE, PAPER, IVY,   PIPE,   TILE, PIPE, BLOCK,
-                                              TILE,   VENT,  BLOCK, OFFICE, PIPE, TILE, PLANK,
-                                              SIGNAL, IVY,   PAPER, SIGNAL, ALARM};
+    static const enum Material materials[] = {
+        OFFICE,       PAPER, IVY,  PIPE,  TILE,   PIPE, BLOCK, TILE,   VENT,  BLOCK,
+        OFFICE,       PIPE,  TILE, PLANK, SIGNAL, IVY,  PAPER, SIGNAL, ALARM, [LIBRARY] = BOOKS,
+        [END] = PLANK, [FIREWALL] = SIGNAL};
     return materials[stage];
 }
 
@@ -96,6 +97,15 @@ static unsigned sample(enum Material m, unsigned x, unsigned y) {
         if (y == 8 && x > 19 && x < 24) return 7;
         if (x == 19 && y > 13 && y < 20) return 6;
         return 3;
+    case BOOKS: {
+        if (x == 0 || x == 31 || !v) return 0;
+        if (v == 1) return 5;
+        unsigned spine = (x + 3 * (y >> 3)) % 16;
+        if (spine == 0 || spine == 4 || spine == 7 || spine == 12) return 1;
+        if (v == 2 && spine < 7) return 0;
+        if (v == 4 || v == 7) return spine > 7 ? 5 : 3;
+        return spine < 4 ? 6 : spine < 7 ? 7 : spine < 12 ? 2 : 4;
+    }
     case PLANK:
         if (!u) return 1;
         if (u == 1) return 5;

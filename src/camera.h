@@ -10,3 +10,5 @@ void view(int dx, int dy, int *forward, int *side);
 bool visible(unsigned tile);
 // Return projected half-height. Face contains the texture column and X-wall flag.
 unsigned cast_ray(int dx, int dy, uint8_t *face);
+// The map cell the last cast_ray stopped in.
+extern const uint8_t *ray_cell;

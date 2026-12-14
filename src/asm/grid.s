@@ -4,6 +4,7 @@
 ; IX walks the closed map. HL keeps the signed difference of boundary
 ; times. Update the two private distance arguments in place.
 .global _cross_grid
+.extern _ray_cell
 _cross_grid:
     push ix
     ld iy,0
@@ -46,10 +47,12 @@ _cross_grid:
     sbc hl,de
     jr 1b
 3:
+    ld (_ray_cell),ix
     ld hl,(iy+27)
     pop ix
     ret
 4:
+    ld (_ray_cell),ix
     ld hl,(iy+24)
     pop ix
     ret

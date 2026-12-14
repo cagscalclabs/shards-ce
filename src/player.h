@@ -12,3 +12,7 @@ extern struct Player player;
 bool distorted(void);
 void new_game(uint32_t seed);
 void act(enum Action action);
+// Walk up to 64 units; one step is counted per 64 units travelled.
+bool stride_on(bool reverse, unsigned units);
+// Within two and a quarter tiles and a 45 degree cone of the view.
+bool in_reach(unsigned target);

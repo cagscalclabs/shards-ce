@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-enum Stage { INTRO, ZERO, FIRST, LAST = FIRST + 15, RUN, VOID, LIBRARY, END, STAIRS, WON };
+enum Stage { INTRO, ZERO, FIRST, LAST = FIRST + 15, RUN, VOID, LIBRARY, END, FIREWALL, WON };
 enum { SIZE = 32, CELLS = SIZE * SIZE, MAX_LOST = 8 };
 #define AT(x, y) ((y) * SIZE + (x))
 enum {
@@ -11,21 +11,61 @@ enum {
     BREWER = AT(5, 3),
     MOVED_BREWER = AT(4, 3),
     DOOR = AT(5, 8),
-    CLOCK = AT(6, 3)
+    CLOCK = AT(6, 3),
+    // The Library and The End share the hall terminal position.
+    TERMINAL = AT(15, 14),
+    EXIT_DOOR = AT(15, 7),
+    // The Firewall: a short room facing the glitched door and its keypad.
+    FIREWALL_DOOR = AT(15, 7),
+    KEYPAD = AT(17, 7),
 };
+
+// Rolled from a floor's profile on entry. They shape the map, the light
+// and the occupant, so a floor is recognizable but never quite the same.
+enum Layout { MODULES, MAZE, HALL, CAVE, ATRIUM, WARREN, LAYOUTS };
+enum Light { LIT, DIM, GLOOM, FLICKER = 4 };
+enum { SPOTS = 4 };
+// Endless floors keep the map as a 32 x 32 window onto a world generated
+// tile by tile from a seed. The window recentres whenever the player comes
+// within MARGIN tiles of its edge. Its outer ring holds FOG: never walkable,
+// drawn as darkness, so the window's edge is never seen as a wall.
+enum { MARGIN = 8, FOG = 2 };
 
 struct Level {
     uint8_t stage;
-    uint8_t legacy_budget; // Preserve the original save prefix.
     uint8_t map[CELLS];
     uint16_t shards[MAX_LOST - 1];
     uint16_t hunter;
     uint16_t budget;
     int8_t offset_x, offset_y;
+    uint8_t layout, light, threat;
+    uint8_t task, progress;
+    uint16_t spot[SPOTS];
+    // Endless floors only: world tile of window cell (0, 0), the world seed
+    // and the generator's two settings.
+    uint8_t endless, style, density;
+    int16_t origin_x, origin_y;
+    uint32_t world;
 };
-static inline unsigned step_budget(unsigned lost) { return 1024 + 256 * lost; }
+// Level 0 is the only floor entered with every shard held, so the shorter
+// allowance applies there. Each missing shard adds time to find it.
+static inline unsigned step_budget(unsigned lost) { return lost ? 1024 + 256 * lost : 512; }
+static inline bool ordinary(unsigned stage) { return stage >= FIRST && stage <= LAST; }
 extern struct Level level;
 extern const int delta[4];
 uint8_t roll(uint8_t limit);
 uint8_t random_byte(void);
 void generate(void);
+void library_room(void);
+const char *floor_name(unsigned stage);
+// A random walkable tile more than min_distance steps from the player that
+// nothing else uses and that passes the optional test. Zero when none does.
+unsigned far_tile(unsigned min_distance, bool (*fits)(unsigned tile));
+bool taken(unsigned tile);
+// Endless floors: recentre the window on the player if needed. Objects that
+// fall outside it are placed again elsewhere in view. True if it moved.
+bool recentre(void);
+// Mark the window's outer ring as fog on endless floors.
+void fog_edges(void);
+extern uint16_t queue[CELLS];
+extern uint8_t mark[CELLS];

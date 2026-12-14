@@ -6,40 +6,51 @@ The default CEdev 15 build (`make`) creates the compressed program `bin/SHARDS.8
 make APPLICATION=NO OBJDIR=obj/test BINDIR=bin/test
 ```
 
-Use the matching CE libraries (GraphX 14, FileIOC 8, KeypadC 2). The two builds share ShrdA09 and ShrdB09, with import from ShrdGrid. Clear saves the current map, objects and player. Chase and inactivity timers restart on launch. Both endings clear the checkpoint. The original Shards save is separate.
+Use the matching CE libraries (GraphX 14, FileIOC 8, KeypadC 2). The two builds share ShrdA10 and ShrdB10. Older ShrdA09, ShrdB09 and ShrdGrid checkpoints cannot describe The Firewall. They are not loaded, and Clear deletes them. Clear saves the current map, objects and player. Chase and inactivity timers restart on launch. Both endings clear the checkpoint. The original Shards save is separate.
 
 ## Controls and smoke tests
 
-- Up and Down move half a tile forward and backward. Left and Right rotate through 32 headings. Hold either pair to repeat or steer while walking. Enter uses a nearby object in view.
+- Up and Down walk forward and backward at five tiles per second, moving by the time elapsed each frame. A tap moves a quarter tile. Every half tile walked counts as one step. Walking into the edge of a doorway eases the player sideways through it; a flat wall still stops them. Left and Right rotate through 32 headings, repeating after 150 ms at 12 per second, and steer while walking. Quick taps of the arrows register even if they end mid-frame. Enter uses an object within about two tiles and 45 degrees of the view center. A short prompt appears when one is in reach and no story caption is showing. A tap of Enter is remembered even if it ends mid-frame.
 - From New Game walk straight through the doorway to the coffee machine. Press Enter, turn around, return through the doorway and press Enter at the desk. Watch the steaming cup, the figure in the window and the empty cup. Movement is locked for 5.2 seconds. A save during the glance replays the glance on Continue.
 - Walk back through the doorway. Check that the clock reads ERR where the brewer was, the lights flicker and the wallpaper moves. At the back wall, turn four taps left to face the relocated brewer, press Enter, turn twelve more taps left and walk through the glitching door.
-- Verify the viewport fills the screen and captions disappear after five seconds even without input. No compass, location, chase gap or counters should appear. The terminal lists query costs and the landing door displays its number.
-- In Level 0 leave the keypad untouched for 60 seconds to see The End. Any key restarts the timer. Blocked movement and turns do not count as steps.
-- Alternatively walk forward and backward 512 times. Verify a new floor. Walk onto the cyan shard to collect it. The final pickup takes precedence over a step fracture.
-- The 16 floors combine four room layouts and four openness settings with individual palettes. Level 0 allows 1,024 steps. Add 256 per missing shard on entry, up to 2,816 on Level !. Collecting shards leaves the current budget unchanged. Each ordinary floor has one threat. In floor order, Shadow, Observer, Listener and Mimic repeat four times. Losing shards shortens movement intervals, lengthens noise memory and expands the mimic trigger radius.
-- At The End, press Enter to reach landing 000 of the Infinite Staircase. On the seventh missing shard, Level ! starts a pursuit. Run forward to the first corner, turn right, follow the corridor and turn right again. Recover all seven to return to Zero. Being caught fractures sanity normally.
+- Verify the viewport fills the screen and captions disappear after five seconds even without input. No compass, location, chase gap or counters should appear. The terminal lists query costs.
+- In Level 0 leave the keypad untouched for 60 seconds to enter the Library. Verify “The Terminal will set you free” appears. Approach the computer and press Enter. The terminal says it is a cryptogram, the first word is CODE, the key has four repeating letters, digits follow Z, and the method dates to 1553. Choose Exit to reach The End. Those five hints appear on The End's terminal as clues marked TRUE. Any key restarts the timer. Blocked movement and turns do not count as steps.
+- Alternatively walk 512 steps (256 tiles), for example back and forth. Verify “The fluorescent hum grows louder.” at step 384 and a new floor at step 512. Walk onto a cyan shard to collect it. Each time a shard is lost, the new floor opens with a passing thought of the player's own, chosen at random from eight and never the same twice in a row, and then the floor's name. The final pickup takes precedence over a step fracture.
+- Each of the 16 floors has a profile. On entry it rolls a layout (modules, maze, hall, cave, atrium or warren) from weighted choices, a light setting (lit, dim, gloom, optionally flickering) and a threat. Floors keep their own palettes. Level 0, Pump Room, Still Water, The Atrium, Night Shift, Pool Rooms and The Annex are endless; the rest have walls at their ends. The intro, the Library, The End and The Firewall are always bounded. Level 0 allows 512 steps. Other floors allow 1,024 plus 256 per missing shard on entry, up to 2,816 on Level !. Each floor warns once at three quarters of its allowance. While a threat is on the floor, the ceiling lamps stutter, after a short steady spell when it first arrives; floors that always flicker stutter harder. Once it is gone the light holds steady again (on steady floors). Nothing hangs from the ceiling. Collecting shards leaves the current budget unchanged. Each ordinary floor has one threat, Shadow, Observer, Listener or Mimic, weighted by the floor. Losing shards shortens movement intervals, lengthens noise memory and expands the mimic trigger radius.
+- On the seventh missing shard, Level ! starts a pursuit. Run forward to the first corner, turn right, follow the corridor and turn right again. Recover all seven during the chase to reach The End. Being caught fractures sanity normally. Recovering all pieces on ordinary floors still returns you to Zero.
+- At The End, a terminal stands in the hall. Press Enter beside it to see the glitching ciphertext and every recovered clue. Up and Down scroll the clues. TRUE or FALSE appears only beside clues verified at the Library. The door at the far end leads to The Firewall.
 
-### Infinite Staircase
+### The Void
 
-Up and Down traverse 256 landings in a ring. Down from 000 goes to 255. Enter selects the door and a second Enter commits. Down cancels the prompt. A wrong door goes to the Void. Only the correct door returns to the office. Clear saves the landing, decoder and journal.
+Losing the eighth shard, a third wrong code at The Firewall, or a fatal verdict in the Library leads to the Void. The office lights go out as before, then the Void opens: an endless, unlit floor whose walls keep flickering between the surfaces of different floors while the colours drift. Walk freely; nothing is counted and nothing can be found. The fog stands close and closes in. The light fails in ten steps about four seconds apart, each faltering first. At four fifths dark the poem fades in over what is left. About four seconds after full darkness the poem fades and Game over appears; any key returns to the calculator. The checkpoint is erased on arrival, and Clear in the Void quits without saving.
 
-Press 2nd to open or close the cipher plate. Left and Right select a key slot. Up and Down change its letter. Enter cycles through the hint and recovered Traces. A Library verdict appears only for verified notes.
+### Endless floors
 
-The puzzle uses a repeating four-letter key over A–Z followed by 0–9. Add shifts modulo 36 to encrypt, subtract to decrypt. Spaces and punctuation do not advance the key. The opening word EXIT exposes all four shifts, so no Trace is mandatory. A new game chooses a key and a target from 1 through 255. The door at 000 is never safe.
+An endless floor keeps the 32 × 32 map as a window onto a world generated tile by tile from a seed. Walk in any direction: within eight tiles of the window's edge it slides eight tiles, and new rooms appear ahead. Walls fade into haze about seven tiles out, where the window ends. Turn back and the same rooms are still there. Shards, the hunter, a printed clue and task objects that fall out of the window turn up again somewhere in view; an unfinished task starts over. Endless floors use modules, halls and atria only. Clear saves the window position and the world seed. Every wall you bump into is drawn: walking in each direction, including north, never leaves a strip of haze inside the window.
+
+### Fixtures and lamps
+
+The window, desk, coffee machine, clock, doors and keypad are painted onto their wall faces as the rays strike them, so they keep their place and perspective as you turn. Ceiling lamps are flat panels fixed to the ceiling, long side east to west. Check that none of them turns to face the player.
+
+### The Firewall
+
+A small room with a glitching door, a keypad and three ceiling lights. The door does not open by hand. Press Enter at the keypad to open it. Left and Right select a digit, Up and Down change it, Enter submits, and 2nd closes the panel. The correct code returns to the office with warm coffee. Each wrong code puts out the lit lamp furthest from the keypad. The third wrong code goes to the Void. Clear saves the panel, entry and lamps.
+
+The message reads “CODE IS” followed by four digits. It uses a repeating four-letter key over A–Z followed by 0–9. Add shifts modulo 36 to encrypt, subtract to decrypt. Spaces do not advance the key. The opening word CODE exposes all four shifts, and the Library's secret path states it. One possible clue names the key, and its false twin names a wrong one. A new game chooses a key from 16 words and a random code.
 
 ## Correctness and timing
 
-### Traces and the Library
+### Tasks, clues and the Library
 
-Look for a folded gold note on each ordinary floor. Walk onto the note to record it. The chance of truth at pickup is (held shards minus one) divided by six. Duplicate notes share a journal entry and a verdict.
+Each ordinary floor sets one of 32 tasks, eight families of four variants: pulsing lights, a mirror, standing still, switches, a phone, a terminal, a blackout and a lone door. The floor name appears on arrival. A hint follows after five seconds and repeats every 45 seconds until the task is done. Most tasks reveal a clue at once. Terminal tasks print it elsewhere on the floor. Walk onto the note to record it. The chance of truth is (held shards minus one) divided by six. Duplicate clues share a journal entry and a verdict.
 
-Enter opens the Library at the Terminal. Down dismisses the note. Enter can reopen the Terminal on that floor. The hunter and movement pause during reading and consultation. Up and Down choose a category, Left and Right select a record, and Enter confirms. Disconnect returns to the suspended floor.
+Enter takes you to the Library. Down dismisses the note. Once the task is done, Enter can revisit the Library from that floor. Walk to the computer and press Enter to consult it. The original floor and hunter stay suspended. Up and Down choose a category, Left and Right select a record, and Enter confirms. Disconnect returns to the suspended floor.
 
 Each record costs 12 steps. Evaluating a Trace costs 30 steps and has a one-in-four fracture risk. Spending the last step always fractures sanity. A single request causes at most one fracture. The answer remains visible until acknowledged, including on the way to the Void. If picking up a Trace spends the last step, the note stays in the journal for the next Library visit.
 
 ### Running tests
 
-`make check-game` uses the host compiler with address and undefined behavior sanitizers. It substitutes a C rectangle fill for the assembly carver. It checks connectivity, placements, progression, four threat behaviors and chase outcomes. A mock FileIOC store tests interrupted writes, corruption and fallback to the earlier checkpoint. The renderer and calculator I/O require separate emulator tests.
+`make check-game` uses the host compiler with address and undefined behavior sanitizers. It substitutes a C rectangle fill for the assembly carver. It checks connectivity and placements on 640 generated floors, solves each of the 32 tasks with negative cases, decrypts the cipher, plays The End and The Firewall, and checks progression, four threat behaviors and chase outcomes. A mock FileIOC store tests interrupted writes, corruption and fallback to the earlier checkpoint. The renderer and calculator I/O require separate emulator tests.
 
 `make benchmark` builds `bin/bench/SHARDS.8xp`. Run it in isolation. It reports ticks for 32 seeded map generations and 32 forced renders at the final spawn, turning each frame with seven missing shards. Divide the generation ticks by 1048.576 for average milliseconds per map. Divide 1048576 by the frame ticks for frames per second. This measures redraw throughput including buffer waits. It excludes startup, input handling and pursuit. Normal play redraws on changes.
 

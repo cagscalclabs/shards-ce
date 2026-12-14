@@ -3,7 +3,7 @@
 #include "camera.h"
 #include "entities.h"
 
-enum Threat threat(void) { return level.stage == RUN ? SHADOW : (level.stage - FIRST) % 4; }
+enum Threat threat(void) { return level.stage == RUN ? SHADOW : level.threat; }
 
 unsigned pursuit_interval(void) {
     static const unsigned base[] = {1800, 1350, 950, 1040};
@@ -32,8 +32,7 @@ bool hunter_moves(unsigned silence_ms) {
 
 // Search out from the player. Stop as soon as we know the hunter's next tile.
 void pursue(void) {
-    static uint16_t queue[CELLS];
-    static uint8_t seen[CELLS];
+    uint8_t *seen = mark;
     memcpy(seen, level.map, CELLS);
     queue[0] = player.pos;
     seen[player.pos] = 1;

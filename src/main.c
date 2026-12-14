@@ -7,7 +7,7 @@
 #include "events.h"
 #include "renderer.h"
 #include "library.h"
-#include "stairs.h"
+#include "firewall.h"
 #include <string.h>
 
 static enum Action input(void) {
@@ -20,6 +20,16 @@ static enum Action input(void) {
     for (unsigned i = 1; i <= 7; ++i)
         if (kb_Data[i]) return OTHER;
     return IDLE;
+}
+
+// A frame takes 50-100 ms, long enough for a quick tap to start and end
+// between two scans of the main loop. Remember ENTER and arrows seen mid-frame.
+static bool use_latched;
+static uint8_t arrows_latched;
+void poll_keys(void) {
+    kb_Scan();
+    if (kb_Data[6] & kb_Enter) use_latched = true;
+    arrows_latched |= kb_Data[7];
 }
 
 static enum Action wait_press(void) {
@@ -99,7 +109,7 @@ static bool pressed(struct Repeat *state, enum Action key, clock_t now, unsigned
         state->repeating = false;
     } else {
         if (!rate) return false;
-        clock_t interval = CLOCKS_PER_SEC / (state->repeating ? rate : 5);
+        clock_t interval = CLOCKS_PER_SEC / (state->repeating ? rate : 7);
         if (now - state->last < interval) return false;
         state->repeating = true;
         state->last = now - state->last >= 2 * interval ? now : state->last + interval;
@@ -130,6 +140,8 @@ int main(void) {
     for (;;) {
         kb_Scan();
         if (kb_Data[6] & kb_Clear) {
+            // Nothing is kept from the Void: the checkpoint is already gone.
+            if (level.stage == VOID && archive.page == CLOSED) break;
             gfx_Wait();
             bool finished = false;
             for (;;) {
@@ -150,6 +162,8 @@ int main(void) {
             continue;
         }
         enum Action key = input();
+        if (key == IDLE && use_latched) key = USE;
+        use_latched = false;
         clock_t now = clock();
         bool blink = (now >> 12) != (last >> 12);
         static unsigned fraction;
@@ -160,7 +174,8 @@ int main(void) {
         if (ms) {
             dirty |= advance_time(ms, key != IDLE);
         }
-        bool world = archive.page == CLOSED && level.stage <= RUN;
+        bool world = archive.page == CLOSED && (level.stage <= VOID || level.stage == LIBRARY ||
+                                                level.stage == END || (level.stage == FIREWALL && !firewall.open));
         enum Action turn = IDLE;
         if (world && key != SECOND && key != USE) {
             unsigned arrows = kb_Data[7];
@@ -170,16 +185,63 @@ int main(void) {
                 turn = RIGHT;
             if (key == LEFT || key == RIGHT) key = IDLE;
         }
-        if (pressed(&steering, turn, now, 11)) {
+        static enum Action walking;
+        static unsigned carry;
+        uint8_t tapped = arrows_latched;
+        arrows_latched = 0;
+        if (world && key == IDLE && turn == IDLE && steering.held == IDLE && walking == IDLE) {
+            // Released before this scan: still turn or step once.
+            if (tapped & (kb_Left | kb_Right)) {
+                act(tapped & kb_Left ? LEFT : RIGHT);
+                dirty = true;
+            } else if (tapped & (kb_Up | kb_Down)) {
+                if (stride_on(tapped & kb_Down, 32)) dirty = true;
+            }
+        }
+        if (pressed(&steering, turn, now, 12)) {
             act(turn);
             dirty = true;
         }
-        unsigned rate = archive.page == CLOSED && (key == FORWARD || key == BACK) ? (world ? 10 : 6) : 0;
-        if (pressed(&movement, key, now, rate)) {
+        if (world && (key == FORWARD || key == BACK)) {
+            // Walk by elapsed time at 640 units (five tiles) per second so
+            // motion is smooth at any frame rate. A tap still moves a bit.
+            unsigned units;
+            if (walking != key) {
+                walking = key;
+                carry = 0;
+                units = 32;
+            } else {
+                carry += ms * 16;
+                units = carry / 25;
+                carry %= 25;
+                if (units > 96) units = 96;
+            }
+            movement.held = key;
+            uint8_t stage = level.stage;
+            while (units && level.stage == stage && archive.page == CLOSED) {
+                unsigned part = units > 64 ? 64 : units;
+                units -= part;
+                if (stride_on(key == BACK, part)) dirty = true;
+            }
+        } else {
+            walking = IDLE;
+        }
+        unsigned rate = archive.page == CLOSED && (key == FORWARD || key == BACK) ? 6 : 0;
+        if (!walking && pressed(&movement, key, now, rate)) {
             act(key);
             dirty = true;
         }
-        if (archive.page == CLOSED && (level.stage == VOID || level.stage == WON)) {
+        static bool in_void;
+        if (level.stage == VOID && archive.page == CLOSED && !in_void) {
+            // The way in: the old lights go out, then the Void itself.
+            in_void = true;
+            erase_game();
+            void_entry();
+            say("Every floor at once. None of them.");
+            last = clock();
+            dirty = true;
+        }
+        if (archive.page == CLOSED && (void_over() || level.stage == WON)) {
             erase_game();
             ending();
             do

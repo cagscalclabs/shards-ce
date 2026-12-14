@@ -39,7 +39,8 @@ void material_tests(void) {
             rows += spans[h][v];
         assert(rows == (h > 120 ? 240 : 2 * h) && spans[h][TEXELS] == 255);
     }
-    for (unsigned stage = INTRO; stage <= RUN; ++stage) {
+    for (unsigned stage = INTRO; stage <= END; ++stage) {
+        if (stage == VOID) continue;
         build_surface(material_for(stage));
         for (int i = 0; i < TEXELS; i++)
             for (int j = 0; j < TEXELS; j++)

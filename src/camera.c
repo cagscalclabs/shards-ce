@@ -24,6 +24,8 @@ extern int cross_grid(const uint8_t *cell, int sx, int sy, int error, int subtra
                       int nx, int ny);
 #endif
 
+const uint8_t *ray_cell;
+
 static int walk(int dx, int dy, unsigned target) {
     int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
     int sx = dx < 0 ? -1 : 1, sy = dy < 0 ? -SIZE : SIZE;
@@ -38,7 +40,10 @@ static int walk(int dx, int dy, unsigned target) {
     for (;;) {
         bool vertical = error < 0;
         cell += vertical ? sx : sy;
-        if (level.map[cell]) return target ? 0 : vertical ? nx : 4096 + ny;
+        if (level.map[cell]) {
+            ray_cell = level.map + cell;
+            return target ? 0 : vertical ? nx : 4096 + ny;
+        }
         if (cell == (int)target) return 1;
         if (vertical) {
             nx += 128;
@@ -55,9 +60,16 @@ unsigned cast_ray(int dx, int dy, uint8_t *face) {
     bool vertical = hit < 4096;
     int dist = hit & 4095, speed = vertical ? dx : dy;
     if (speed < 0) speed = -speed;
+    unsigned height = 100 * speed / (dist ? dist : 1);
+    // Distant walls are flat shaded. Skip the texture coordinate and its division,
+    // except in the small fixed rooms where fixtures are painted on the walls.
+    if (height < 16 && (ordinary(level.stage) || level.stage == ZERO || level.stage == RUN)) {
+        *face = vertical ? 128 : 0;
+        return height;
+    }
     int u = vertical ? 64 + level.offset_y + dist * dy / speed : 64 + level.offset_x + dist * dx / speed;
     *face = (vertical ? 128 : 0) | ((u >> 2) & 31);
-    return 100 * speed / (dist ? dist : 1);
+    return height;
 }
 
 bool visible(unsigned tile) {

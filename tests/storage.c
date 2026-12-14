@@ -5,14 +5,15 @@
 #include "save.h"
 #include "events.h"
 #include "library.h"
-#include "stairs.h"
+#include "firewall.h"
+#include "tasks.h"
 
-static uint8_t data[3][2048];
+static uint8_t data[3][4096];
 static size_t len[3], offset;
 static bool truncate_write, corrupt_write;
 
 static int slot(const char *name) {
-    return !strcmp(name, "ShrdA09") ? 1 : !strcmp(name, "ShrdB09") ? 2 : 0;
+    return !strcmp(name, "ShrdA10") ? 1 : !strcmp(name, "ShrdB10") ? 2 : 0;
 }
 uint8_t ti_Open(const char *name, const char *mode) {
     int id = slot(name);
@@ -45,37 +46,110 @@ size_t ti_Write(const void *src, size_t size, size_t n, uint8_t f) {
     return n;
 }
 
-void storage_tests(void) {
-    assert(!load_game());
-    // Recreate a checksummed cardinal checkpoint with the old level prefix.
-    new_game(23);
+static void checkpoint(void) {
+    assert(save_game());
+    new_game(1234);
+    assert(load_game());
+    resume_scene();
+}
+
+static void route_saves(void) {
+    new_game(19);
     enter(ZERO);
-    player.facing = 3;
-    player.steps = 25;
-    level.legacy_budget = 32;
-    uint32_t sequence = 1, hash = 0x53485209;
-    ti_Open("ShrdA09", "w");
-    ti_Write(&sequence, sizeof sequence, 1, 1);
-    ti_Write(&player, sizeof player, 1, 1);
-    ti_Write(&level, offsetof(struct Level, budget), 1, 1);
-    ti_Write(&archive, sizeof archive, 1, 1);
-    ti_Write(&stairs, sizeof stairs, 1, 1);
-    // Host records have trailing alignment padding.
-    uint8_t zero = 0;
-    while (len[1] % _Alignof(uint32_t))
-        ti_Write(&zero, 1, 1, 1);
-    for (unsigned i = 0; i < len[1]; i++)
-        hash = hash * 33 + data[1][i];
-    ti_Write(&hash, sizeof hash, 1, 1);
-    assert(load_game() && player.facing == 24 && player.steps == 25 && level.budget == 1024);
+    advance_time(60000, false);
+    checkpoint();
+    assert(level.stage == LIBRARY && archive.origin == ZERO && strstr(notice(), "set you free"));
+    for (int i = 0; i < 7; i++)
+        act(FORWARD);
+    act(USE);
+    checkpoint();
+    assert(archive.page == RELEASE);
+    act(USE);
+    assert(level.stage == END && archive.count == RELEASE_CLUES);
+
+    new_game(91);
+    player.lost = 2;
+    enter(FIRST);
     act(RIGHT);
     act(FORWARD);
-    player.steps = 900;
-    int x = level.offset_x, y = level.offset_y;
-    assert(save_game());
-    new_game(1);
-    assert(load_game() && player.facing == 25 && player.steps == 900 && level.offset_x == x &&
-           level.offset_y == y && level.budget == 1024);
+    level.progress = DONE;
+    read_trace();
+    struct Level origin = level;
+    struct Player pose = player;
+    act(USE);
+    for (int i = 0; i < 6; i++)
+        act(FORWARD);
+    checkpoint();
+    assert(level.stage == LIBRARY && archive.origin == FIRST && archive.page == CLOSED);
+    act(USE);
+    assert(archive.page == CATALOG);
+    checkpoint();
+    act(BACK);
+    act(USE);
+    assert(level.stage == FIRST && !memcmp(&origin, &level, sizeof level));
+    assert(!memcmp(&pose, &player, sizeof player));
+
+    // The End's terminal and The Firewall's keypad survive a reload.
+    player.lost = 0;
+    enter(END);
+    player.pos = TERMINAL + SIZE;
+    player.facing = 0;
+    act(USE);
+    assert(archive.page == CIPHER);
+    checkpoint();
+    assert(archive.page == CIPHER && level.stage == END);
+    act(USE);
+    player.pos = EXIT_DOOR + SIZE;
+    act(USE);
+    assert(level.stage == FIREWALL);
+    uint8_t code[CODE_DIGITS];
+    memcpy(code, firewall.code, CODE_DIGITS);
+    player.pos = KEYPAD + SIZE;
+    act(USE);
+    act(USE);
+    assert(firewall.lamps == 3);
+    act(USE);
+    act(FORWARD);
+    checkpoint();
+    assert(level.stage == FIREWALL && firewall.open && firewall.lamps == 3 && firewall.entry[0] == 1);
+    assert(!memcmp(code, firewall.code, CODE_DIGITS));
+    erase_game();
+    assert(!load_game());
+}
+
+// An endless floor reloads at the same place in the same world.
+static void endless_saves(void) {
+    new_game(808);
+    player.lost = 2;
+    enter(FIRST + 10);
+    assert(level.endless);
+    for (unsigned y = MARGIN; y < SIZE - MARGIN && level.origin_x == 0; y++)
+        for (unsigned x = 1; x < MARGIN; x++)
+            if (!level.map[AT(x, y)] && !taken(AT(x, y))) {
+                player.pos = AT(x, y);
+                recentre();
+                break;
+            }
+    assert(level.origin_x == -MARGIN);
+    struct Level before = level;
+    checkpoint();
+    assert(!memcmp(&before, &level, sizeof level));
+    level.map[0] = 0;
+    assert(!save_game());
+    level.map[0] = FOG;
+    level.style = 200;
+    assert(!save_game());
+    erase_game();
+}
+
+void storage_tests(void) {
+    endless_saves();
+    route_saves();
+    assert(!load_game());
+    // Leftover files from older versions are never loaded, and are removed.
+    new_game(23);
+    ti_Open("ShrdA09", "w");
+    assert(!load_game());
     erase_game();
     assert(!load_game());
     new_game(234);

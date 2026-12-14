@@ -4,9 +4,14 @@
 #include "events.h"
 #include "entities.h"
 #include "library.h"
-#include "stairs.h"
+#include "firewall.h"
+#include "tasks.h"
+#include "camera.h"
+#include "events.h"
 
-static void check_map(void) {
+// Every walkable tile is reachable, also with freestanding objects in place,
+// and placements never collide.
+static unsigned check_map(void) {
     unsigned queue[CELLS], end = 1;
     bool seen[CELLS] = {0};
     seen[player.pos] = true;
@@ -16,37 +21,343 @@ static void check_map(void) {
         assert(p % SIZE && p % SIZE < SIZE - 1 && p >= SIZE && p < CELLS - SIZE);
         for (unsigned j = 0; j < 4; j++) {
             unsigned n = p + delta[j];
-            if (!level.map[n] && !seen[n]) {
+            bool object = solid_spot(n) || ((level.stage == LIBRARY || level.stage == END) && n == TERMINAL);
+            if (!level.map[n] && !seen[n] && !object) {
                 queue[end++] = n;
                 seen[n] = true;
             }
         }
     }
-    for (unsigned i = 0; i < CELLS; i++)
-        assert(seen[i] == !level.map[i]);
-    assert(seen[level.hunter]);
-    assert(archive.trace && seen[archive.trace] && archive.trace != level.hunter &&
-           archive.trace != player.pos);
-    seen[archive.trace] = false;
-    for (unsigned i = 0; i < player.lost; i++) {
+    for (unsigned i = 0; i < CELLS; i++) {
+        bool object = solid_spot(i) || ((level.stage == LIBRARY || level.stage == END) && i == TERMINAL);
+        // Endless floors may hold pockets that connect beyond the window.
+        assert(level.endless ? !seen[i] || (!level.map[i] && !object) : seen[i] == (!level.map[i] && !object));
+    }
+    if (level.stage == END) {
+        assert(seen[EXIT_DOOR + SIZE] && level.map[EXIT_DOOR] && seen[TERMINAL + SIZE]);
+        return end;
+    }
+    if (level.stage == FIREWALL) {
+        assert(seen[KEYPAD + SIZE] && level.map[KEYPAD] && level.map[FIREWALL_DOOR]);
+        for (unsigned i = 0; i < FIREWALL_LAMPS; i++)
+            assert(seen[firewall_lamp[i]]);
+        return end;
+    }
+    if (level.stage == LIBRARY) {
+        assert(seen[TERMINAL + SIZE]);
+        return end;
+    }
+    assert(level.endless || end >= 200);
+    if (level.endless) {
+        for (unsigned i = 0; i < SIZE; i++)
+            assert(level.map[i] == FOG && level.map[CELLS - 1 - i] == FOG && level.map[i * SIZE] == FOG &&
+                   level.map[i * SIZE + SIZE - 1] == FOG);
+        unsigned x = player.pos % SIZE, y = player.pos / SIZE;
+        assert(x >= MARGIN && x < SIZE - MARGIN && y >= MARGIN && y < SIZE - MARGIN);
+        // Fog is only ever the ring: inside it, every tile is world.
+        for (unsigned j = SIZE + 1; j < CELLS - SIZE - 1; j++)
+            assert(j % SIZE == 0 || j % SIZE == SIZE - 1 || level.map[j] <= 1);
+    }
+    if (level.hunter) assert(!level.map[level.hunter] && level.hunter != player.pos);
+    if (level.hunter && !level.endless) assert(seen[level.hunter]);
+    for (unsigned i = 0; level.stage != VOID && i < player.lost; i++) {
         unsigned p = level.shards[i];
-        assert(seen[p] && p != level.hunter && p != player.pos);
+        assert(p && !level.map[p] && p != level.hunter && p != player.pos);
+        if (!level.endless) assert(seen[p]);
         seen[p] = false;
     }
+    for (unsigned i = 0; i < SPOTS; i++)
+        if (level.spot[i]) assert(!level.map[level.spot[i]]);
+    return end;
 }
+
+// Stand on a free tile beside the target, facing it.
+static void face(unsigned tile) {
+    for (unsigned d = 0; d < 4; d++) {
+        unsigned from = tile - delta[d];
+        if (level.map[from] || solid_spot(from)) continue;
+        player.pos = from;
+        player.facing = d * EAST;
+        level.offset_x = level.offset_y = 0;
+        return;
+    }
+    assert(false);
+}
+
+static void stand(unsigned tile) {
+    player.pos = tile;
+    level.offset_x = level.offset_y = 0;
+}
+
+static void wait(unsigned ms) {
+    for (; ms >= 100; ms -= 100)
+        advance_time(100, false);
+    if (ms) advance_time(ms, false);
+}
+
+static void repeat(enum Action key, unsigned n) {
+    while (n--)
+        act(key);
+}
+
+static bool solved(void) { return level.progress == DONE; }
 
 static void collect(void) {
     for (unsigned i = 0; i < 4; ++i) {
         player.pos = level.shards[0] - delta[i];
-        if (level.map[player.pos]) continue;
+        if (level.map[player.pos] || solid_spot(player.pos)) continue;
         player.facing = i * 8;
-        level.offset_x = level.offset_y = -1;
+        // Just short of the edge we walk across, so one step enters the shard.
+        level.offset_x = level.offset_y = i == 1 || i == 2 ? 1 : -1;
         act(FORWARD);
         return;
     }
     assert(false);
 }
 
+static void use_terminal(void) {
+    assert(level.stage == LIBRARY && !level.hunter && archive.page == CLOSED);
+    check_map();
+    act(USE);
+    assert(archive.page == CLOSED);
+    for (int i = 0; i < 7; i++)
+        act(FORWARD);
+    act(USE);
+}
+
+// ------------------------------------------------------------ tasks
+static void solve(unsigned task) {
+    unsigned v = task % VARIANTS;
+    const uint16_t *spot = level.spot;
+    switch (task / VARIANTS) {
+    case PULSE:
+        // The wrong lamp never answers.
+        stand(spot[(v + 1) % 4]);
+        wait(4200);
+        assert(!solved());
+        stand(spot[v]);
+        wait(4200);
+        break;
+    case MIRROR:
+        if (v == 2) {
+            face(spot[0]);
+            act(USE);
+            assert(!solved());
+            player.facing = (player.facing + 16) & 31;
+            act(BACK);
+        } else {
+            face(spot[0]);
+            if (v == 1) {
+                // Looking is not enough. Waiting is.
+                act(USE);
+                assert(!solved());
+                wait(4900);
+                assert(!solved());
+                wait(200);
+                break;
+            }
+            act(USE);
+            if (v == 3) {
+                assert(!solved() && level.progress == 1);
+                act(USE);
+                assert(!solved());
+                player.facing = (player.facing + 16) & 31;
+                wait(100);
+                face(spot[0]);
+                act(USE);
+            }
+        }
+        break;
+    case STILL:
+        stand(spot[0]);
+        if (v == 1) {
+            // Facing open floor does not count.
+            for (unsigned d = 0; d < 4; d++)
+                if (!level.map[spot[0] + delta[d]]) player.facing = d * EAST;
+            wait(4100);
+            assert(!solved());
+            for (unsigned d = 0; d < 4; d++)
+                if (level.map[spot[0] + delta[d]]) player.facing = d * EAST;
+            wait(4100);
+        } else if (v == 2) {
+            repeat(RIGHT, 31);
+            wait(10);
+            assert(!solved());
+            act(RIGHT);
+            wait(10);
+        } else {
+            wait(v == 0 ? 5800 : 19800);
+            assert(!solved());
+            wait(400);
+        }
+        break;
+    case SWITCHES: {
+        static const uint8_t order[VARIANTS][3] = {{0, 1, 2}, {2, 1, 0}, {1, 0, 2}, {2, 1, 9}};
+        // A wrong first switch resets the sequence.
+        face(spot[order[v][1]]);
+        act(USE);
+        assert(level.progress == 0);
+        for (unsigned i = 0; i < 3 && order[v][i] != 9; i++) {
+            assert(!solved());
+            face(spot[order[v][i]]);
+            act(USE);
+        }
+        break;
+    }
+    case PHONE:
+        face(spot[0]);
+        if (v == 0) {
+            wait(500);
+            act(USE);
+        } else if (v == 1) {
+            wait(1000);
+            act(USE);
+            assert(!solved());
+            wait(2100);
+            act(USE);
+        } else if (v == 2) {
+            wait(500);
+            act(USE);
+            assert(!solved());
+            wait(4600);
+            act(USE);
+        } else {
+            wait(14000 + 3000);
+            assert(!solved());
+            wait(1100);
+        }
+        break;
+    case CONSOLE:
+        face(spot[0]);
+        if (v == 2) {
+            wait(1000);
+            act(USE);
+            assert(!solved());
+            wait(2100);
+        }
+        act(USE);
+        if (v == 1) {
+            assert(!solved());
+            wait(6100);
+        }
+        if (v == 3) {
+            assert(!solved());
+            face(spot[1]);
+            act(USE);
+        }
+        // The clue is printed elsewhere on the floor. Walk onto it.
+        assert(solved() && archive.trace && archive.page == CLOSED);
+        face(archive.trace);
+        repeat(FORWARD, 2);
+        break;
+    case BLACKOUT:
+        if (v == 3) {
+            wait(1000);
+            act(USE);
+            assert(!solved());
+        }
+        wait(13100 - (v == 3 ? 1000 : 0));
+        assert(lights_out() && light_loss() == 4);
+        if (v == 0) {
+            wait(3000);
+        } else if (v == 1) {
+            // Walk along the longest open line.
+            unsigned best = 0;
+            for (unsigned d = 0; d < 4; d++) {
+                unsigned run = 0;
+                for (unsigned c = player.pos + delta[d]; !level.map[c] && !solid_spot(c); c += delta[d])
+                    ++run;
+                if (run > best) {
+                    best = run;
+                    player.facing = d * EAST;
+                }
+            }
+            assert(best >= 2);
+            act(FORWARD);
+            wait(10);
+            assert(!solved());
+            act(FORWARD);
+            wait(10);
+        } else if (v == 2) {
+            repeat(RIGHT, 12);
+            wait(10);
+        } else
+            act(USE);
+        break;
+    case LONE_DOOR:
+        if (v == 0) {
+            face(spot[0]);
+            act(USE);
+            act(USE);
+            wait(4100);
+            act(USE);
+            assert(!solved());
+            act(USE);
+            act(USE);
+        } else if (v == 1) {
+            face(spot[0]);
+            wait(7900);
+            assert(!solved());
+            wait(200);
+        } else if (v == 2) {
+            // From the lamp's side nothing answers. From behind, it does.
+            int front = (int)spot[1] - (int)spot[0];
+            unsigned from = spot[0] - front;
+            for (unsigned d = 0; d < 4; d++)
+                if ((int)delta[d] == front) player.facing = d * EAST;
+            stand(from);
+            act(USE);
+            assert(solved());
+            break;
+        } else {
+            face(spot[0]);
+            act(USE);
+            assert(!solved());
+            for (unsigned d = 0; d < 4; d++) {
+                stand(spot[0] + delta[d]);
+                wait(10);
+            }
+            face(spot[0]);
+            act(USE);
+        }
+        break;
+    }
+}
+
+static void task_tests(void) {
+    for (unsigned task = 0; task < TASKS; task++) {
+        bool placed = false;
+        for (unsigned seed = 400 + task; !placed; seed += 97) {
+            new_game(seed);
+            player.lost = 1;
+            enter(FIRST + task % 16);
+            level.hunter = 0;
+            placed = task_choose(task);
+        }
+        check_map();
+        assert(*task_hint() && !solved());
+        solve(task);
+        assert(solved() && archive.page == READING && archive.count == 1 && !archive.trace);
+        assert(!*task_hint() && !lights_out() && !ringing());
+        // From the clue, ENTER leads to the Library.
+        act(USE);
+        assert(level.stage == LIBRARY && archive.origin == FIRST + task % 16);
+    }
+    // Every floor can host every family somewhere, and generation varies.
+    unsigned layouts = 0, threats = 0, tasks = 0;
+    for (unsigned seed = 1; seed <= 640; seed++) {
+        new_game(seed);
+        player.lost = 1 + seed % 7;
+        enter(FIRST + seed % 16);
+        check_map();
+        layouts |= 1u << level.layout;
+        threats |= 1u << level.threat;
+        tasks |= 1u << (level.task / VARIANTS);
+    }
+    assert(layouts == (1u << LAYOUTS) - 1 && threats == 15 && tasks == (1u << FAMILIES) - 1);
+}
+
+// ------------------------------------------------------------ library
 static void library_tests(void) {
     new_game(170);
     assert(!archive.trace);
@@ -69,34 +380,32 @@ static void library_tests(void) {
     player.lost = 1;
     enter(FIRST);
     unsigned hunter = level.hunter;
-    for (unsigned i = 0; i < 4; ++i) {
-        player.pos = archive.trace - delta[i];
-        if (!level.map[player.pos]) {
-            player.facing = i * 8;
-            level.offset_x = level.offset_y = -1;
-            break;
-        }
-    }
-    act(FORWARD);
-    assert(archive.page == READING && !archive.trace && archive.count == 1);
+    // No Library before the floor's task is done.
     act(USE);
-    assert(level.stage == LIBRARY && !level.hunter && !advance_time(60000, false));
+    assert(level.stage == FIRST && archive.page == CLOSED);
+    level.progress = DONE;
+    read_trace();
+    assert(archive.page == READING && archive.count == 1);
+    act(USE);
+    use_terminal();
+    assert(archive.page == CATALOG && !advance_time(60000, false));
     act(FORWARD);
     act(USE);
-    assert(archive.page == RESPONSE && player.steps == 1 + LOOKUP_COST);
+    assert(archive.page == RESPONSE && player.steps == LOOKUP_COST);
     act(USE);
     act(FORWARD);
     act(USE);
-    assert(player.steps == 1 + 2 * LOOKUP_COST && player.lost == 1);
+    assert(player.steps == 2 * LOOKUP_COST && player.lost == 1);
     act(USE);
     act(FORWARD);
     act(USE);
     assert(level.stage == FIRST && level.hunter == hunter && archive.page == CLOSED);
     act(USE);
+    use_terminal();
     player.seed = 2; // next xorshift byte is 66, no fracture
     act(USE);
     assert(!archive.broken && !strcmp(entry_text(), "TRUE"));
-    assert(player.steps == 1 + 2 * LOOKUP_COST + VERIFY_COST && archive.verified[archive.log[0]]);
+    assert(player.steps == 2 * LOOKUP_COST + VERIFY_COST && archive.verified[archive.log[0]]);
     act(USE);
     player.seed = 1; // next byte is 33, triggers the risk
     act(USE);
@@ -104,6 +413,7 @@ static void library_tests(void) {
     act(USE);
     read_trace();
     act(USE);
+    use_terminal();
     player.steps = level.budget - VERIFY_COST;
     player.seed = 2;
     act(USE);
@@ -113,6 +423,7 @@ static void library_tests(void) {
     enter(LAST);
     read_trace();
     act(USE);
+    use_terminal();
     player.steps = level.budget - 1;
     player.seed = 1;
     act(USE);
@@ -122,58 +433,99 @@ static void library_tests(void) {
     assert(archive.page == CLOSED);
 }
 
-static void staircase_tests(void) {
-    new_game(123);
-    char cipher[32], decoded[32], expected[32];
-    stairs.key = 0;
-    stairs.target = 2;
-    cryptogram(cipher, decoded);
-    assert(!strcmp(cipher, "HH03 R7 BRH M5N I56YU."));
-    for (int k = 0; k < 8; k++) {
-        stairs.key = k;
-        assert(strstr(trace_text(16), puzzle_key(true)));
-        assert(!strstr(trace_text(20), puzzle_key(true)));
-        strcpy(stairs.guess, puzzle_key(true));
-        for (int n = 1; n <= 255; n++) {
-            stairs.target = n;
-            cryptogram(cipher, decoded);
-            const char *suffix[] = {"TH", "ST", "ND", "RD"};
-            int i = (n % 10 > 3 || n % 100 / 10 == 1) ? 0 : n % 10;
-            snprintf(expected, sizeof expected, "EXIT ON THE %d%s FLOOR.", n, suffix[i]);
-            assert(!strcmp(expected, decoded));
-        }
+// ------------------------------------------------------------ the ending
+static void decrypt(const char *in, const char *key, char *out) {
+    static const char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    unsigned k = 0;
+    for (; *in; in++, out++) {
+        const char *s = strchr(alphabet, *in);
+        *out = s ? alphabet[(s - alphabet + 36 - (key[k++ & 3] - 'A')) % 36] : *in;
     }
-    new_game(123);
-    enter(END);
+    *out = 0;
+}
+
+static void open_keypad(void) {
+    stand(KEYPAD + SIZE);
+    player.facing = 0;
     act(USE);
-    assert(level.stage == STAIRS && stairs.floor == 0 && !archive.trace && !level.hunter);
-    act(BACK);
-    assert(stairs.floor == 255);
-    act(FORWARD);
-    assert(stairs.floor == 0);
-    act(SECOND);
-    // Solve using only the known first word, with an empty journal.
-    for (int i = 0; i < 4; i++) {
-        for (int j = 0; j < 26; j++) {
-            cryptogram(cipher, decoded);
-            if (decoded[i] == "EXIT"[i]) break;
-            act(FORWARD);
-        }
+    assert(firewall.open);
+}
+
+static void enter_code(const uint8_t *digits) {
+    for (unsigned i = 0; i < CODE_DIGITS; i++) {
+        repeat(FORWARD, (digits[i] + 10 - firewall.entry[i]) % 10);
         act(RIGHT);
     }
-    assert(!strcmp(stairs.guess, puzzle_key(true)));
-    act(SECOND);
+    assert(!memcmp(firewall.entry, digits, CODE_DIGITS) && firewall.cursor == 0);
     act(USE);
-    act(BACK);
-    assert(level.stage == STAIRS && stairs.panel == LANDING);
-    for (unsigned floor = 0; floor < 256; floor++) {
-        enter(STAIRS);
-        stairs.floor = floor;
-        stairs.panel = LANDING;
-        act(USE);
-        act(USE);
-        assert(level.stage == (floor == stairs.target ? WON : VOID));
+}
+
+static void ending_tests(void) {
+    char cipher[CIPHER_LENGTH], plain[CIPHER_LENGTH], read[CIPHER_LENGTH];
+    new_game(123);
+    firewall.key = 0;
+    memcpy(firewall.code, (uint8_t[]){1, 2, 3, 4}, 4);
+    ciphertext(cipher);
+    assert(!strcmp(cipher, "F8VO LC JC6O"));
+    for (unsigned seed = 1; seed <= 200; seed++) {
+        new_game(seed);
+        ciphertext(cipher);
+        plaintext(plain);
+        assert(!strncmp(plain, "CODE IS ", 8) && strcmp(cipher, plain));
+        decrypt(cipher, cipher_key(true), read);
+        assert(!strcmp(read, plain));
+        decrypt(cipher, cipher_key(false), read);
+        assert(strcmp(read, plain));
+        assert(strstr(trace_text(5), cipher_key(true)) && strstr(trace_text(15), cipher_key(false)));
+        assert(truthful(5) && !truthful(15));
     }
+
+    // The End: a terminal with the message and every clue, then a door.
+    new_game(123);
+    enter(END);
+    check_map();
+    assert(strstr(notice(), "terminal"));
+    stand(TERMINAL + SIZE);
+    player.facing = 0;
+    act(USE);
+    assert(archive.page == CIPHER && archive.index == 0);
+    assert(advance_time(150, false));
+    act(BACK);
+    assert(archive.index == 0);
+    act(USE);
+    assert(archive.page == CLOSED);
+    stand(EXIT_DOOR + SIZE);
+    act(USE);
+    assert(level.stage == FIREWALL && firewall.lamps == 7 && !firewall.open);
+    check_map();
+    assert(light_loss() == 0);
+
+    // Three wrong codes. The lamp furthest from the keypad dies first.
+    uint8_t wrong[CODE_DIGITS];
+    memcpy(wrong, firewall.code, CODE_DIGITS);
+    wrong[3] = (wrong[3] + 1) % 10;
+    open_keypad();
+    act(SECOND);
+    assert(!firewall.open && level.stage == FIREWALL);
+    stand(FIREWALL_DOOR + SIZE);
+    act(USE);
+    assert(!firewall.open && strstr(notice(), "keypad"));
+    open_keypad();
+    enter_code(wrong);
+    assert(level.stage == FIREWALL && firewall.lamps == 3 && !firewall.open && light_loss() == 1);
+    open_keypad();
+    act(USE);
+    assert(firewall.lamps == 1 && strstr(notice(), "One light"));
+    open_keypad();
+    act(USE);
+    assert(level.stage == VOID);
+
+    // The right code goes home.
+    new_game(321);
+    enter(FIREWALL);
+    open_keypad();
+    enter_code(firewall.code);
+    assert(level.stage == WON && player.coffee == FULL && strstr(notice(), "warm"));
 }
 
 void storage_tests(void);
@@ -184,6 +536,13 @@ static void threat_tests(void) {
     for (int i = 0; i < 4; i++) {
         player.lost = 1;
         enter(FIRST + i);
+        level.threat = i;
+        // A straight corridor, looking along it.
+        memset(level.map, 1, CELLS);
+        for (unsigned x = 3; x <= 20; x++)
+            level.map[AT(x, 5)] = 0;
+        stand(AT(5, 5));
+        player.facing = EAST;
         assert((int)threat() == i);
         unsigned slow = pursuit_interval();
         player.lost = 6;
@@ -215,7 +574,8 @@ static void threat_tests(void) {
     }
     player.lost = 6;
     enter(FIRST);
-    archive.trace = player.pos + 1;
+    level.hunter = 0;
+    archive.trace = player.pos + delta[player.facing / EAST];
     player.steps = level.budget - 1;
     act(FORWARD);
     assert(archive.page == READING && level.stage == RUN);
@@ -241,26 +601,215 @@ static void threat_tests(void) {
             act(FORWARD);
         }
     }
-    assert(level.stage == ZERO && !player.lost && !level.hunter);
+    assert(level.stage == END && !player.lost && !level.hunter);
 }
 
-static void repeat(enum Action key, unsigned n) {
-    while (n--)
-        act(key);
+// Endless floors: the window slides, the world stays put.
+static unsigned open_near_edge(int dx, int dy) {
+    for (unsigned y = 1; y < SIZE - 1; y++)
+        for (unsigned x = 1; x < SIZE - 1; x++) {
+            bool fits_x = dx < 0 ? x < MARGIN : dx > 0 ? x >= SIZE - MARGIN : x >= MARGIN && x < SIZE - MARGIN;
+            bool fits_y = dy < 0 ? y < MARGIN : dy > 0 ? y >= SIZE - MARGIN : y >= MARGIN && y < SIZE - MARGIN;
+            if (fits_x && fits_y && !level.map[AT(x, y)] && !taken(AT(x, y))) return AT(x, y);
+        }
+    return 0;
+}
+
+static void slide(int dx, int dy) {
+    int ox = level.origin_x, oy = level.origin_y;
+    unsigned p = open_near_edge(dx, dy);
+    assert(p);
+    stand(p);
+    assert(recentre());
+    assert(level.origin_x == ox + dx * MARGIN && level.origin_y == oy + dy * MARGIN);
+    assert(!recentre());
+    check_map();
+}
+
+static void endless_tests(void) {
+    static const uint8_t endless[] = {ZERO, FIRST + 1, FIRST + 2, FIRST + 4, FIRST + 8, FIRST + 10, FIRST + 14};
+    static uint8_t before[CELLS];
+    unsigned layouts = 0;
+    for (unsigned seed = 1; seed <= 70; seed++) {
+        new_game(seed);
+        player.lost = seed % 10 == 0 ? 0 : 1 + seed % 7;
+        unsigned stage = endless[seed % 7];
+        if (stage == ZERO) player.lost = 0;
+        enter(stage);
+        assert(level.endless);
+        layouts |= 1u << level.layout;
+        assert(check_map() >= 300);
+        unsigned task = level.task;
+        memcpy(before, level.map, CELLS);
+        // Twelve windows west, then back. Every room is where it was.
+        for (int i = 0; i < 12; i++)
+            slide(-1, 0);
+        assert(level.origin_x == -12 * MARGIN);
+        for (int i = 0; i < 12; i++)
+            slide(1, 0);
+        for (int i = 0; i < 6; i++)
+            slide(0, 1);
+        for (int i = 0; i < 6; i++)
+            slide(0, -1);
+        assert(level.origin_x == 0 && level.origin_y == 0 && !memcmp(before, level.map, CELLS));
+        // Diagonally across negative and positive coordinates.
+        for (int i = 0; i < 5; i++) {
+            unsigned p = open_near_edge(-1, -1);
+            if (!p) break;
+            stand(p);
+            assert(recentre());
+            check_map();
+        }
+        // Whatever fell behind was found again ahead.
+        if (player.lost) assert(level.hunter);
+        assert(level.task == task && (level.progress == DONE || level.task / VARIANTS == BLACKOUT || level.spot[0]));
+        // Library visits keep the fog ring and the world.
+        if (ordinary(stage)) {
+            int ox = level.origin_x;
+            level.progress = DONE;
+            read_trace();
+            act(USE);
+            assert(level.stage == LIBRARY && level.map[0] == 1);
+            level.hunter = 0;
+            use_terminal();
+            assert(archive.page == CATALOG);
+            act(BACK);
+            act(USE);
+            assert(level.stage == stage && level.origin_x == ox && level.map[0] == FOG);
+            check_map();
+        }
+    }
+    assert(layouts == (1u << MODULES | 1u << HALL | 1u << ATRIUM));
+    // Bounded places stay bounded.
+    static const uint8_t bounded[] = {INTRO, LIBRARY, END, FIREWALL, RUN, FIRST, FIRST + 3, FIRST + 7, FIRST + 9};
+    for (unsigned i = 0; i < sizeof bounded; i++) {
+        new_game(9);
+        player.lost = 2;
+        enter(bounded[i]);
+        assert(!level.endless && !recentre());
+        if (bounded[i] != INTRO && bounded[i] != RUN) check_map();
+    }
+    // Walking off the edge recentres the window under the player.
+    new_game(44);
+    enter(ZERO);
+    level.hunter = 0;
+    int ox = level.origin_x;
+    for (unsigned i = 0; i < 400 && level.origin_x == ox; i++) {
+        unsigned best = 0;
+        for (unsigned d = 0; d < 4; d++)
+            if (!level.map[player.pos + delta[d]] && (d == 3 || !best)) best = d + 1;
+        if (!best) break;
+        player.facing = (best - 1) * EAST;
+        act(FORWARD);
+    }
+    check_map();
+}
+
+static void movement_tests(void) {
+    new_game(5);
+    enter(ZERO);
+    level.endless = 0;
+    memset(level.map, 1, sizeof level.map);
+    for (unsigned x = 5; x <= 15; x++)
+        level.map[AT(x, 14)] = 0;
+    for (unsigned y = 5; y < 14; y++)
+        level.map[AT(10, y)] = 0;
+    // Half strides add up to one counted step.
+    player.pos = AT(10, 12);
+    level.offset_x = level.offset_y = 0;
+    player.facing = 0;
+    unsigned steps = player.steps;
+    int y = world_y();
+    assert(stride_on(false, 32) && player.steps == steps && world_y() == y - 32);
+    assert(stride_on(false, 32) && player.steps == steps + 1 && world_y() == y - 64);
+    assert(stride_on(true, 64) && player.steps == steps + 2 && world_y() == y);
+    // Off-centre in a corridor, walking into a side opening eases past the jamb.
+    player.pos = AT(10, 14);
+    level.offset_x = 40;
+    for (int i = 0; i < 6; i++)
+        stride_on(false, 64);
+    assert(player.pos % SIZE == 10 && player.pos / SIZE < 13);
+    // A flat wall still stops the player.
+    player.pos = AT(6, 14);
+    level.offset_x = level.offset_y = 0;
+    stride_on(false, 64);
+    y = world_y();
+    assert(!stride_on(false, 64) && player.pos == AT(6, 14) && world_y() == y && world_x() == 6 * 128 + 64);
+}
+
+// The Void is a place: walk it, watch it go dark, read the poem, then out.
+static void void_tests(void) {
+    assert(level.endless && level.progress == DONE && check_map() >= 300);
+    assert(void_brightness() == 32 && !void_poem() && !void_over());
+    act(USE);
+    assert(level.stage == VOID && archive.page == CLOSED);
+    unsigned facing = player.facing;
+    act(RIGHT);
+    assert(player.facing == ((facing + 1) & 31));
+    // Wander far enough to slide the window, and never fracture.
+    int ox = level.origin_x, oy = level.origin_y;
+    for (unsigned i = 0; i < 3000 && ox == level.origin_x && oy == level.origin_y; i++) {
+        if (!stride_on(false, 64)) {
+            player.facing = (player.facing + 8 + (i % 3 ? 0 : 8)) & 31;
+            level.offset_x = level.offset_y = 0;
+        }
+    }
+    assert(level.origin_x != ox || level.origin_y != oy);
+    assert(level.stage == VOID && player.lost == 8);
+    check_map();
+    // Darkness creeps in steps; the poem comes past four fifths.
+    unsigned last = 32, steps = 0;
+    bool poem_seen = false;
+    for (unsigned t = 0; t < 60000 && !void_over(); t += 100) {
+        assert(advance_time(100, false) || t % 80);
+        unsigned light = void_brightness();
+        if (void_poem()) {
+            if (!poem_seen) assert(light <= 32 / 5 + 1 && light > 0);
+            poem_seen = true;
+        }
+        if (light < last && light) ++steps;
+        last = light < last ? light : last;
+    }
+    assert(poem_seen && void_over() && !void_brightness() && void_poem() == 32 && steps >= 8);
+    assert(void_time() >= 42000 && void_time() < 47000);
+}
+
+// A hunter on the floor sets the lamps stuttering; with it gone they hold.
+static void flicker_tests(void) {
+    new_game(5);
+    player.lost = 1;
+    enter(FIRST); // Overgrowth: a steady floor of its own.
+    assert(!(level.light & FLICKER));
+    unsigned hunter = level.hunter ? level.hunter : far_tile(6, NULL);
+    level.hunter = 0;
+    unsigned base = light_loss();
+    for (unsigned t = 0; t < 8000; t += 100) {
+        level.hunter = 0;
+        advance_time(100, false);
+        assert(light_loss() == base);
+    }
+    bool dark = false, bright = false;
+    for (unsigned t = 0; t < 12000; t += 20) {
+        level.hunter = hunter;
+        advance_time(20, false);
+        level.hunter = 0;
+        unsigned loss = light_loss();
+        dark |= loss >= base + 2;
+        bright |= loss == base;
+    }
+    assert(dark && bright);
 }
 
 int main(void) {
+    movement_tests();
+    endless_tests();
     material_tests();
     storage_tests();
     threat_tests();
-    staircase_tests();
+    ending_tests();
     library_tests();
-    for (int i = 1; i <= 4096; i++) {
-        new_game(i);
-        player.lost = 1 + i % 7;
-        enter(FIRST + i % 16);
-        check_map();
-    }
+    task_tests();
+    flicker_tests();
     new_game(1);
     assert(!level.map[DOOR] && level.map[DOOR + 1] && level.map[DOOR - 1]);
     repeat(FORWARD, 14);
@@ -305,41 +854,76 @@ int main(void) {
     assert(advance_time(9000, false) && light_loss() == 4);
     assert(advance_time(1, true) && light_loss() == 0 && !*notice());
     assert(advance_time(59999, false) && !level.hunter);
-    assert(advance_time(1, false) && level.stage == END);
+    assert(advance_time(1, false) && level.stage == LIBRARY);
+    assert(!strcmp(notice(), "The Terminal will set you free"));
+    use_terminal();
+    assert(archive.page == RELEASE && !player.steps);
+    act(FORWARD);
+    assert(archive.page == RELEASE);
+    act(USE);
+    // The secret path goes straight to The End, with nothing recovered.
+    // The patient path arrives with its hints recorded as judged, true clues.
+    assert(level.stage == END && archive.page == CLOSED && archive.count == RELEASE_CLUES);
+    for (unsigned i = 0; i < RELEASE_CLUES; i++)
+        assert(archive.log[i] == release_clues[i] && truthful(archive.log[i]) && archive.verified[archive.log[i]]);
+    assert(!strcmp(trace_text(release_clues[0]), "The message begins with CODE."));
     enter(ZERO);
-    assert(level.budget == 1024);
-    for (unsigned i = 0; i < 1024; i++)
+    assert(level.budget == 512);
+    for (unsigned i = 0; i < 512; i++) {
         act(i % 2 ? BACK : FORWARD);
-    assert(player.lost == 1);
-    assert(level.budget == 1280);
-    assert(light_loss() == 1 && !*notice());
-    for (int i = 0; i < 5; i++)
-        advance_time(1000, false);
+        // A single warning at three quarters of the allowance.
+        if (i == 383) assert(strstr(notice(), "hum"));
+    }
+    assert(player.lost == 1 && level.budget == 1280 && ordinary(level.stage));
+    // A thought of one's own first, then the floor's name.
+    assert(*notice() && strcmp(notice(), floor_name(level.stage)));
+    const char *thought = notice();
+    advance_time(4900, false);
+    assert(notice() == thought);
+    advance_time(200, false);
+    assert(!strcmp(notice(), floor_name(level.stage)));
+    // The thought is cosmetic: the next one differs from it.
+    player.lost = 2;
+    fracture();
+    assert(ordinary(level.stage) && *notice() && notice() != thought && strcmp(notice(), floor_name(level.stage)));
+    player.lost = 1;
+    enter(FIRST + 5);
+    // Entering a floor any other way names it at once.
+    assert(!strcmp(notice(), floor_name(level.stage)));
+    // Keep this floor's light steady for the checks below.
+    level.light = LIT;
+    level.progress = DONE;
+    level.hunter = 0;
+    assert(light_loss() == 0);
+    wait(20000);
     assert(*notice());
-    for (int i = 0; i < 11; i++)
-        advance_time(1000, false);
-    assert(!*notice());
+    say("");
     level.hunter = player.pos + 7;
-    assert(light_loss() == 2);
+    assert(light_loss() == 1);
     level.hunter = player.pos + 1;
     advance_time(1, true);
-    assert(light_loss() == 3 && strstr(notice(), "badge"));
+    assert(light_loss() == 2 && strstr(notice(), "badge"));
     pursue();
     assert(player.lost == 2);
     fracture();
+    level.hunter = 0;
     collect();
+    level.hunter = 0;
     collect();
     assert(player.lost == 1);
     player.steps = level.budget - 1;
     act(BACK);
     assert(player.lost == 2);
     check_map();
+    level.hunter = 0;
     collect();
     player.steps = level.budget - 1;
+    level.hunter = 0;
     collect();
     assert(level.stage == ZERO && player.returns == 1 && !player.lost);
     for (unsigned i = 0; i < 8; i++)
         fracture();
     assert(level.stage == VOID && player.lost == 8 && !level.hunter);
-    puts("4096 connected maps and progression checks passed");
+    void_tests();
+    puts("32 tasks, 640 floors, the ending and progression checks passed");
 }

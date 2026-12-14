@@ -1,6 +1,9 @@
+#include <stddef.h>
 #include "events.h"
 #include "entities.h"
 #include "library.h"
+#include "tasks.h"
+#include "firewall.h"
 
 static const char *message = "";
 static unsigned remaining; // Visible gameplay milliseconds, paused in the terminal.
@@ -68,6 +71,7 @@ const char *const poem[8] = {"As the darkness closes around you...",
 static uint32_t idle_ms;
 static unsigned chase_ms;
 static unsigned floor_ms;
+static bool hinted, reported;
 static unsigned silence_ms;
 void footstep(void) { silence_ms = 0; }
 
@@ -82,6 +86,15 @@ static unsigned distance_to_hunter(void) {
     return x * x + y * y;
 }
 
+// Cosmetic flicker uses its own generator so it never shifts the floors.
+static unsigned flicker_ms;
+static bool flicker_dark, stutter;
+static unsigned glimmer(unsigned limit) {
+    static uint16_t state = 0x2f6b;
+    state = state * 25173 + 13849;
+    return (state >> 4) % limit;
+}
+
 unsigned light_loss(void) {
     if (level.stage == INTRO && player.coffee == SIGHTING && scene_ms >= 2080 && scene_ms < 2340)
         return 2;
@@ -90,11 +103,18 @@ unsigned light_loss(void) {
         if (tick == 1 || tick == 4 || tick == 25) return 3;
         return tick >= 18 && tick <= 24 ? 2 : 1;
     }
+    if (level.stage == FIREWALL)
+        return (firewall.lamps != 7) + (firewall.lamps < 3) + (firewall.lamps == 1);
     if (level.stage == RUN) return 0;
     if (level.stage == ZERO) return stillness();
-    if (!level.hunter) return 0;
-    unsigned d = distance_to_hunter();
-    return 1 + (player.lost >= 5) + (d <= 64) + (d <= 16);
+    if (!ordinary(level.stage)) return 0;
+    if (lights_out()) return 4;
+    unsigned loss = (level.light & 3) + 2 * flicker_dark;
+    if (level.hunter) {
+        unsigned d = distance_to_hunter();
+        loss += (player.lost >= 5) + (d <= 64) + (d <= 16);
+    }
+    return loss > 4 ? 4 : loss;
 }
 
 static const char *report(void) {
@@ -119,8 +139,61 @@ static const char *report(void) {
 
 // Called for new floors and after Continue. Old single-room saves need
 // the new doorway, with coffee progress preserved.
+// ------------------------------------------------------------ the Void
+// Every floor at once. The light goes in ten steps, each one faltering
+// first, as if lamps were failing where there are none. Past four fifths
+// dark the poem surfaces; a few seconds after the last light, it is over.
+static unsigned void_ms;
+enum { VOID_STEP = 4200, VOID_LIGHTS = 10, VOID_POEM = 8 * VOID_STEP, VOID_END = VOID_LIGHTS * VOID_STEP + 4000 };
+
+unsigned void_time(void) { return void_ms; }
+
+unsigned void_brightness(void) {
+    static const uint8_t light[VOID_LIGHTS + 1] = {32, 28, 24, 21, 18, 15, 12, 9, 6, 3, 0};
+    unsigned k = void_ms / VOID_STEP;
+    if (k >= VOID_LIGHTS) return 0;
+    unsigned into = void_ms - k * VOID_STEP;
+    if (into >= VOID_STEP - 420 && (into / 70) % 2) return light[k + 1];
+    return light[k];
+}
+
+unsigned void_poem(void) {
+    if (void_ms < VOID_POEM) return 0;
+    unsigned fade = (void_ms - VOID_POEM) / 60;
+    return fade > 32 ? 32 : fade;
+}
+
+bool void_over(void) { return level.stage == VOID && archive.page == CLOSED && void_ms >= VOID_END; }
+
+// After a fracture, a thought of your own comes first, then the floor name.
+// Picked with the cosmetic generator so the floors themselves are unchanged.
+static bool shaken;
+static const char *queued;
+static const char *lost_thought(void) {
+    static const char *const thoughts[] = {
+        "A piece of yourself is lost.",
+        "My head hurts.",
+        "Why is this place so confusing?",
+        "Why do I feel like I'm losing more than my way?",
+        "Something of me stayed behind.",
+        "What was I just thinking about?",
+        "Each time, there is a little less of me.",
+        "I used to know my own name without trying.",
+    };
+    enum { THOUGHTS = sizeof thoughts / sizeof *thoughts };
+    static unsigned last = THOUGHTS;
+    unsigned pick = glimmer(THOUGHTS - (last < THOUGHTS));
+    if (last < THOUGHTS && pick >= last) ++pick;
+    last = pick;
+    return thoughts[pick];
+}
+
 void resume_scene(void) {
-    idle_ms = floor_ms = chase_ms = scene_ms = proximity = 0;
+    void_ms = 0;
+    queued = NULL;
+    idle_ms = floor_ms = chase_ms = scene_ms = proximity = flicker_ms = 0;
+    flicker_dark = stutter = hinted = reported = false;
+    task_reset_timers();
     silence_ms = 3000;
     say("");
     if (level.stage == INTRO) {
@@ -155,8 +228,19 @@ void resume_scene(void) {
                                   : "Stay still. Touch nothing for a minute.");
     } else if (level.stage == RUN)
         say("RUN");
-    else if (level.stage == STAIRS)
-        say("2nd   Cipher plate      ENTER   Door");
+    else if (level.stage == LIBRARY && archive.origin == ZERO && archive.page == CLOSED)
+        say("The Terminal will set you free");
+    else if (level.stage == END)
+        // The first calm room. Say so, or players will keep distrusting the notes.
+        say("Quiet here. A terminal hums in the hall.");
+    else if (level.stage == FIREWALL)
+        say(firewall.lamps == 7 ? "The Firewall. Three lights, three tries." : "The keypad is waiting.");
+    else if (ordinary(level.stage) && shaken) {
+        say(lost_thought());
+        queued = floor_name(level.stage);
+    } else if (ordinary(level.stage))
+        say(floor_name(level.stage));
+    shaken = false;
 }
 
 void enter(uint8_t stage) {
@@ -178,15 +262,25 @@ void fracture(void) {
     do
         next = FIRST + roll(16);
     while (next == level.stage);
+    shaken = true;
     enter(next);
 }
 
 bool advance_time(unsigned ms, bool active) {
+    static unsigned glitch_ms;
+    if (archive.page == CIPHER) {
+        // Redraw often enough for the ciphertext to slip now and then.
+        glitch_ms += ms;
+        if (glitch_ms < 140) return false;
+        glitch_ms = 0;
+        return true;
+    }
     if (archive.page != CLOSED) return false;
     bool refresh = false;
     if (remaining) {
         if (ms >= remaining) {
-            say("");
+            say(queued ? queued : "");
+            queued = NULL;
             refresh = true;
         } else {
             unsigned before = caption_light();
@@ -194,12 +288,17 @@ bool advance_time(unsigned ms, bool active) {
             refresh = before != caption_light();
         }
     }
+    if (level.stage == VOID) {
+        unsigned before = void_ms / 80;
+        void_ms += ms;
+        return refresh || void_ms / 80 != before;
+    }
     if (level.stage == INTRO) return office_time(ms) || refresh;
     if (level.stage == ZERO) {
         unsigned before = stillness();
         idle_ms = active ? 0 : idle_ms + ms;
         if (idle_ms >= 60000) {
-            enter(END);
+            enter(LIBRARY);
             return true;
         }
         unsigned now = stillness();
@@ -210,7 +309,56 @@ bool advance_time(unsigned ms, bool active) {
             if (!now && before >= 2) say("");
             refresh = true;
         }
-    } else if (level.hunter) {
+        return refresh;
+    }
+    if (!ordinary(level.stage) && level.stage != RUN) return refresh;
+    if (ordinary(level.stage)) {
+        uint8_t stage = level.stage;
+        if (task_tick(ms, active)) refresh = true;
+        if (level.stage != stage || archive.page != CLOSED) return true;
+        // Something else on the floor sets the lights stuttering: that is the
+        // tell. Floors that always flicker stutter harder while it is here.
+        bool hunted = level.hunter != 0;
+        if (hunted != stutter) {
+            // It has just arrived: a lit spell first, then the stutter.
+            stutter = hunted;
+            if (hunted) {
+                flicker_ms = 250 + glimmer(1800);
+                refresh |= flicker_dark;
+                flicker_dark = false;
+            }
+        }
+        if ((level.light & FLICKER) || hunted) {
+            if (ms >= flicker_ms) {
+                flicker_dark = !flicker_dark;
+                flicker_ms = flicker_dark ? 60 + glimmer(hunted ? 160 : 300)
+                                          : (hunted ? 250 + glimmer(1800) : 400 + glimmer(5000));
+                refresh = true;
+            } else
+                flicker_ms -= ms;
+        } else if (flicker_dark) {
+            flicker_dark = false;
+            refresh = true;
+        }
+        // The floor's name first, then its task, then the building's report.
+        floor_ms += ms;
+        if (!remaining) {
+            if (!hinted && floor_ms >= 5000 && *task_hint()) {
+                hinted = true;
+                say(task_hint());
+                refresh = true;
+            } else if (!reported && floor_ms >= 20000) {
+                reported = true;
+                say(report());
+                refresh = true;
+            } else if (floor_ms >= 65000 && *task_hint()) {
+                floor_ms = 20000;
+                say(task_hint());
+                refresh = true;
+            }
+        }
+    }
+    if (level.hunter) {
         if (level.stage != RUN) {
             unsigned d = distance_to_hunter();
             unsigned zone = d <= 16 ? 2 : d <= 64;
@@ -219,13 +367,6 @@ bool advance_time(unsigned ms, bool active) {
                 refresh = true;
             }
             proximity = zone;
-            if (floor_ms < 5000) {
-                floor_ms += ms;
-                if (floor_ms >= 5000 && !zone && !remaining) {
-                    say(report());
-                    refresh = true;
-                }
-            }
         }
         if (silence_ms < 3000) silence_ms += ms;
         if (!hunter_moves(silence_ms)) {
