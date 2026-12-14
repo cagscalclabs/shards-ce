@@ -101,6 +101,24 @@ void storage_tests(void) {
     assert(level.stage == RUN && save_game());
     new_game(4);
     assert(load_game() && level.stage == RUN && player.pos == p);
+    new_game(91);
+    begin_sighting();
+    advance_time(1900, false);
+    assert(at_window() && save_game());
+    new_game(92);
+    assert(load_game());
+    resume_scene();
+    assert(player.coffee == SIGHTING && !at_window() && cup_full());
+    advance_time(5300, false);
+    assert(player.coffee == SPILLED);
+    // The old office had a solid wall where the new desk room now stands.
+    level.map[AT(5, 11)] = 1;
+    player.coffee = REFILLED;
+    resume_scene();
+    assert(!level.map[player.pos] && level.map[DOOR] && distorted());
+    for (int i = 0; i < 6; i++)
+        act(FORWARD);
+    assert(level.stage == ZERO);
     erase_game();
     assert(!load_game());
 }

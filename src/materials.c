@@ -2,7 +2,7 @@
 
 // Column-major, so the inner eZ80 loop reads consecutive bytes.
 uint8_t surface[TEXELS][TEXELS];
-uint8_t ground[76][320];
+uint8_t ground[96][320];
 uint8_t spans[256][TEXELS + 1];
 
 void build_projection(void) {
@@ -12,10 +12,10 @@ void build_projection(void) {
         int prev = 0;
         for (int v = 0; v < TEXELS; v++) {
             int end = (v + 1) * h / 16;
-            if (h > 100) {
-                end -= h - 100;
+            if (h > 120) {
+                end -= h - 120;
                 if (end < 0) end = 0;
-                if (end > 200) end = 200;
+                if (end > 240) end = 240;
             }
             spans[index][v] = end - prev;
             prev = end;
@@ -27,7 +27,7 @@ void build_projection(void) {
 // Cache the grain and depth bands. Grid seams are projected at draw time.
 void build_ground(void) {
     uint16_t noise = 173;
-    for (int h = 24; h < 100; h++) {
+    for (int h = 24; h < 120; h++) {
         int band = h >= 80 ? 0 : h >= 60 ? 1 : h >= 44 ? 2 : h >= 32 ? 3 : 4;
         for (int x = 0; x < 320; x += 2) {
             noise = (uint16_t)((noise >> 1) ^ ((noise & 1) ? 0xb400 : 0));

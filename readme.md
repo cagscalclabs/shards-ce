@@ -22,7 +22,7 @@ The ZIP also contains **SHARDS.8ek**, an experimental Flash application build fo
 | 2nd | Toggle the cipher plate when available |
 | Clear | Save and quit during play, cancel or quit at the title |
 
-Hold any arrow to keep walking or turning. You can steer while walking. Eight taps make a quarter turn. Each walking step covers up to half a tile. If the compass appears, cyan points to the closest missing shard and gold points to a Trace. Watch the lower line for prompts.
+Hold any arrow to keep walking or turning. You can steer while walking. Eight taps make a quarter turn. Each walking step covers up to half a tile. Brief messages fade after five seconds. Watch the room for changes.
 
 ## Saving
 
@@ -30,7 +30,7 @@ Continue loads the newest valid checkpoint. The game alternates between the AppV
 
 ## Beta status
 
-The program has been tested in CEmu. Physical calculator testing is pending. Please report the calculator or emulator version, OS, build, floor and last few actions when reporting a problem. The game contains pursuit, darkness and a glitching doorway.
+The program has been tested in CEmu. Physical calculator testing is pending. Please report the calculator or emulator version, OS, build, floor and last few actions when reporting a problem. The game contains pursuit, darkness, flickering lights and a glitching doorway.
 
 ## Building from source
 

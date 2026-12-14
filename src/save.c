@@ -98,10 +98,10 @@ static bool valid(void) {
     const struct Archive *a = &record.archive;
     const struct Staircase *s = &record.stairs;
     if (!p->seed || p->facing >= TURN || l->offset_x < -64 || l->offset_x > 63 || l->offset_y < -64 ||
-        l->offset_y > 63 || p->coffee > REFILLED || p->lost > 8 || p->pos >= CELLS ||
-        l->stage > STAIRS || l->hunter >= CELLS || a->trace >= CELLS || a->paused_hunter >= CELLS ||
-        a->count > CLUES || a->page > RESPONSE || a->topic > LEAVE || s->panel > CONFIRM ||
-        s->cursor >= 4 || s->note > a->count || s->key >= 8 || !s->target)
+        l->offset_y > 63 || p->coffee > ALTERED || (l->stage != INTRO && p->coffee > REFILLED) ||
+        p->lost > 8 || p->pos >= CELLS || l->stage > STAIRS || l->hunter >= CELLS || a->trace >= CELLS ||
+        a->paused_hunter >= CELLS || a->count > CLUES || a->page > RESPONSE || a->topic > LEAVE ||
+        s->panel > CONFIRM || s->cursor >= 4 || s->note > a->count || s->key >= 8 || !s->target)
         return false;
     if (a->index >= CLUES || (a->page != CLOSED && a->topic == VERIFY && a->index >= a->count))
         return false;

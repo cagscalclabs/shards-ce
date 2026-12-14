@@ -12,8 +12,12 @@ void new_game(uint32_t seed) {
     enter(INTRO);
 }
 
+bool distorted(void) {
+    return level.stage == INTRO && (player.coffee == ALTERED || player.coffee == REFILLED);
+}
+
 static void interact(void) {
-    unsigned target = player.coffee == FULL ? DESK : BREWER;
+    unsigned target = player.coffee == FULL ? DESK : distorted() ? MOVED_BREWER : BREWER;
     int x = (int)(target % SIZE) * 128 + 64 - world_x();
     int y = (int)(target / SIZE) * 128 + 64 - world_y();
     int z, side;
@@ -21,13 +25,13 @@ static void interact(void) {
     if (z <= 0 || side * 5 > 4 * z || side * 5 < -4 * z || x * x + y * y > 192 * 192) return;
     if (target == BREWER && player.coffee == EMPTY) {
         player.coffee = FULL;
-        message = "Coffee made. Set it on the desk.";
+        say("Back to my desk.");
     } else if (target == DESK && player.coffee == FULL) {
-        player.coffee = SPILLED;
-        message = "Empty? Go back to the machine.";
-    } else if (target == BREWER && player.coffee == SPILLED) {
+        begin_sighting();
+    } else if (target == MOVED_BREWER && player.coffee == ALTERED) {
         player.coffee = REFILLED;
-        message = "Turn around. Find the door.";
+        level.map[DOOR] = 1;
+        say("That door was open.");
     }
 }
 
@@ -50,8 +54,8 @@ static bool move_player(bool reverse) {
     for (int i = 1; i <= 2; ++i) {
         int nx = x + dx * i / 4 - dx * (i - 1) / 4;
         int ny = y + dy * i / 4 - dy * (i - 1) / 4;
-        if (level.stage == INTRO && player.coffee == REFILLED && dx > 0 &&
-            AT((nx + 24) >> 7, y >> 7) == DOOR) {
+        if (level.stage == INTRO && player.coffee == REFILLED && dy > 0 &&
+            AT(x >> 7, (ny + 24) >> 7) == DOOR) {
             enter(ZERO);
             return false;
         }
@@ -66,6 +70,7 @@ static bool move_player(bool reverse) {
 }
 
 void act(enum Action action) {
+    if (level.stage == INTRO && player.coffee == SIGHTING) return;
     if (library_action(action)) return;
     if (level.stage == VOID || level.stage == WON) return;
     if (level.stage == END || level.stage == STAIRS) {
@@ -84,7 +89,16 @@ void act(enum Action action) {
         return;
     case BACK:
     case FORWARD:
-        if (!move_player(action == BACK) || level.stage == INTRO) return;
+        if (!move_player(action == BACK)) return;
+        if (level.stage == INTRO) {
+            if (player.coffee == SPILLED && player.pos == DOOR) {
+                player.coffee = ALTERED;
+                // The far side of the break room has closed in.
+                for (int y = 4; y <= 7; y++)
+                    level.map[AT(7, y)] = 1;
+            }
+            return;
+        }
         break;
     default:
         return;
@@ -104,7 +118,7 @@ void act(enum Action action) {
             enter(ZERO);
             return;
         }
-        message = "Your thoughts become a bit clearer.";
+        say("For a moment, I remember.");
         break;
     }
     if (front == archive.trace) read_trace();

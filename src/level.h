@@ -5,7 +5,14 @@
 enum Stage { INTRO, ZERO, FIRST, LAST = FIRST + 15, RUN, VOID, LIBRARY, END, STAIRS, WON };
 enum { SIZE = 32, CELLS = SIZE * SIZE, MAX_LOST = 8 };
 #define AT(x, y) ((y) * SIZE + (x))
-enum { DESK = AT(5, 7), BREWER = AT(5, 3), DOOR = AT(8, 5), CLOCK = AT(6, 3) };
+enum {
+    DESK = AT(5, 13),
+    WINDOW = AT(8, 12),
+    BREWER = AT(5, 3),
+    MOVED_BREWER = AT(4, 3),
+    DOOR = AT(5, 8),
+    CLOCK = AT(6, 3)
+};
 
 struct Level {
     uint8_t stage;
@@ -22,4 +29,3 @@ extern const int delta[4];
 uint8_t roll(uint8_t limit);
 uint8_t random_byte(void);
 void generate(void);
-unsigned run_distance(unsigned tile);

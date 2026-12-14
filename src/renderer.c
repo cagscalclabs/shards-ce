@@ -12,22 +12,18 @@
 
 enum { SKY = 1, FLOOR, WALL, WHITE = 10, CYAN, RED, GOLD, BROWN, GRAY, DARK };
 struct Theme {
-    const char *name;
     uint8_t r, g, b;
 };
 static const struct Theme themes[] = {
-    {"Office", 167, 181, 182},       {"Level 0", 222, 198, 97},       {"Overgrowth", 104, 160, 86},
-    {"Pump room", 104, 137, 145},    {"Still water", 104, 203, 215},  {"Service tunnels", 191, 120, 75},
-    {"The atrium", 205, 218, 179},   {"Cold storage", 160, 205, 240}, {"Substation", 128, 119, 168},
-    {"The quarry", 163, 146, 132},   {"Night shift", 73, 110, 154},   {"Boiler room", 199, 78, 58},
-    {"Pool tiles", 68, 158, 169},    {"Old timber", 171, 115, 69},    {"Signal lost", 183, 95, 193},
-    {"Sea floor", 58, 120, 129},     {"The annex", 205, 160, 107},    {"Afterimage", 169, 175, 198},
-    [RUN] = {"Level !", 240, 38, 34}};
+    {167, 181, 182}, {222, 198, 97},  {104, 160, 86},  {104, 137, 145},      {104, 203, 215},
+    {191, 120, 75},  {205, 218, 179}, {160, 205, 240}, {128, 119, 168},      {163, 146, 132},
+    {73, 110, 154},  {199, 78, 58},   {68, 158, 169},  {171, 115, 69},       {183, 95, 193},
+    {58, 120, 129},  {205, 160, 107}, {169, 175, 198}, [RUN] = {240, 38, 34}};
 enum { LAMP = DARK + 1, WIRE, PILOT, HAZE };
-enum { INK = PALETTE_SIZE, SLATE, GREEN, TEAL, ROSE, RUST, INDIGO, CREAM };
-static uint16_t colors[CREAM + 1] = {[WHITE] = 0x7fff, 0x37ff, 0x7d08,         0x7f40, 0x4165,
-                                     0x5294,           0x1086, [INK] = 0x0421, 0x294c, 0x238a,
-                                     0x01d2,           0x7854, 0x6109,         0x1950, 0x7ef1};
+enum { INK = PALETTE_SIZE, SLATE, GREEN, TEAL, ROSE, RUST, INDIGO, CREAM, CAPTION };
+static uint16_t colors[CAPTION + 1] = {[WHITE] = 0x7fff, 0x37ff, 0x7d08,         0x7f40, 0x4165,
+                                       0x5294,           0x1086, [INK] = 0x0421, 0x294c, 0x238a,
+                                       0x01d2,           0x7854, 0x6109,         0x1950, 0x7ef1};
 static uint16_t depth[80];
 
 void renderer_init(void) {
@@ -52,10 +48,10 @@ static bool materials(unsigned id, unsigned loss) {
     dim = loss;
     static const uint8_t tones[] = {13, 23, 36, 53, 64, 71, 85};
     const struct Theme *t = &themes[id];
-    struct Theme accent = {"", 244, 163, 55};
-    if (m == TILE || m == IVY) accent = (struct Theme){"", 30, 102, 93};
-    if (m == ALARM) accent = (struct Theme){"", 255, 220, 140};
-    if (m == SIGNAL) accent = (struct Theme){"", 90, 233, 224};
+    struct Theme accent = {244, 163, 55};
+    if (m == TILE || m == IVY) accent = (struct Theme){30, 102, 93};
+    if (m == ALARM) accent = (struct Theme){255, 220, 140};
+    if (m == SIGNAL) accent = (struct Theme){90, 233, 224};
     for (int shade = 0; shade < 7; shade++) {
         int strength = 64 - 8 * shade - loss * (shade >= 3 ? 10 : 7);
         unsigned k = strength > 2 ? strength : 2;
@@ -76,7 +72,7 @@ static bool materials(unsigned id, unsigned loss) {
 }
 
 static void palette(unsigned loss) {
-    unsigned id = level.stage == INTRO && player.coffee >= SPILLED ? ZERO : level.stage;
+    unsigned id = distorted() ? ZERO : level.stage;
     if (id == WON) id = INTRO;
     if (!materials(id, loss)) return;
     const struct Theme *t = &themes[id];
@@ -185,7 +181,7 @@ static void project(unsigned tile, unsigned kind) {
     }
     int size = near ? 16 : 8;
     if (near) scale /= 2;
-    int left = mid - size / 2 * scale, top = 100 - size / 2 * scale;
+    int left = mid - size / 2 * scale, top = 120 - size / 2 * scale;
     unsigned phase = kind == 4 ? clock() >> 12 : 0;
     for (int col = 0; col < size; ++col) {
         // Decode each column once, even when depth clipping splits it across strips.
@@ -209,18 +205,68 @@ static void project(unsigned tile, unsigned kind) {
                         c = ((phase + row) & 1) ? CYAN : RED;
                         shift = ((int)((phase + row) % 5) - 2) * scale / 2;
                     }
-                    if (kind == 3 && player.coffee < SPILLED && c == WHITE) c = 0;
+                    if (kind == 3 && c == WHITE) {
+                        if (player.coffee == EMPTY || (player.coffee == FULL && level.stage != WON))
+                            c = 0;
+                        else if (near && row == 4 && col == 4)
+                            c = cup_full() ? BROWN : GRAY;
+                    }
                     if (c) box(px + shift, top + row * scale, w, scale, c);
                 }
             }
             px += w;
         }
     }
-    if (kind == 5 && mid >= 20 && mid < 300) {
-        int label = 100 - size / 4 * scale;
-        box(mid - 18, label - 2, 36, 12, DARK);
-        gfx_PrintStringXY(player.coffee >= SPILLED ? "ERR" : "9:00", mid - 12, label);
+    if (kind == 3 && near && cup_full()) {
+        for (int i = 0; i < 3; i++)
+            box(mid - (4 + i % 2) * scale, top + (1 + i) * scale, scale / 3 + 1, scale, CREAM);
     }
+    if (kind == 5 && mid >= 20 && mid < 300) {
+        int label = 120 - size / 4 * scale;
+        box(mid - 18, label - 2, 36, 12, DARK);
+        gfx_PrintStringXY(distorted() ? "ERR" : "9:00", mid - 12, label);
+    }
+}
+
+// A lit skyline behind glass. The silhouette belongs to the reflection,
+// never to the map or the pursuit system.
+static void office_window(void) {
+    int z, s;
+    view((int)(WINDOW % SIZE) * 128 + 64 - world_x(), (int)(WINDOW / SIZE) * 128 + 64 - world_y(), &z,
+         &s);
+    if (z <= 0 || s > z + 96 || s < -z - 96) return;
+    int mid = 160 + 200 * s / z, unit = 1600 / z;
+    if (unit < 1) unit = 1;
+    if (unit > 11) unit = 11;
+    int x = mid - 12 * unit, y = 120 - 9 * unit;
+    if (x >= 320 || x + 24 * unit < 0) return;
+#define pane(a, b, w, h, c) box(x + (a) * unit, y + (b) * unit, (w) * unit, (h) * unit, c)
+    pane(-1, -1, 26, 19, DARK);
+    pane(0, 0, 24, 16, INDIGO);
+    pane(0, 4, 24, 12, SLATE);
+    pane(0, 7, 24, 9, TEAL);
+    static const uint8_t skyline[] = {8, 5, 9, 11, 10, 6, 9, 7};
+    for (int i = 0; i < 8; i++) {
+        int roof = skyline[i];
+        pane(i * 3, roof, 3, 16 - roof, DARK);
+        for (int j = roof + 1; j < 16; j += 3)
+            if ((i + j) % 3) pane(i * 3 + 1, j, 1, 1, (i + j) % 2 ? GOLD : GRAY);
+    }
+    if (at_window()) {
+        pane(14, 3, 4, 5, INK);
+        pane(15, 2, 3, 1, INK);
+        pane(15, 8, 2, 2, INK);
+        pane(13, 9, 6, 7, INK);
+        pane(12, 10, 8, 2, INK);
+        pane(12, 12, 1, 4, INK);
+        pane(20, 11, 1, 5, INK);
+        pane(14, 5, 1, 1, CREAM);
+        pane(17, 5, 1, 1, CREAM);
+    }
+    pane(0, 2, 24, 1, DARK);
+    pane(10, 0, 1, 16, DARK);
+    pane(-2, 16, 28, 1, GRAY);
+#undef pane
 }
 
 // Draw the empty space first. Wall columns occlude the perspective grid.
@@ -230,27 +276,27 @@ static void seams(int forward, int side, int offset) {
         if (!side) {
             if (!d) continue;
             int h = 100 * forward / d;
-            if (h < 28 || h >= 100) continue;
-            gfx_HorizLine(0, 100 - h, 320);
-            gfx_HorizLine(0, 100 + h, 320);
+            if (h < 28 || h >= 120) continue;
+            gfx_HorizLine(0, 120 - h, 320);
+            gfx_HorizLine(0, 120 + h, 320);
             continue;
         }
         int x = 160 + (56 * d - 200 * forward) / side;
-        int end = 160 + (198 * d - 200 * forward) / side;
+        int end = 160 + (238 * d - 200 * forward) / side;
         if ((x < 0 && end < 0) || (x >= 320 && end >= 320)) continue;
-        gfx_Line(x, 72, end, 1);
-        gfx_Line(x, 128, end, 199);
+        gfx_Line(x, 92, end, 1);
+        gfx_Line(x, 148, end, 239);
     }
 }
 
 static void space(int fx, int fy) {
-    static const uint8_t edge[] = {100, 67, 40, 28, 20, 12, 0};
+    static const uint8_t edge[] = {120, 67, 40, 28, 20, 12, 0};
     for (int i = 0; i < 6; ++i) {
         int h = edge[i] - edge[i + 1];
-        box(0, 100 - edge[i], 320, h, HAZE + 2 * i);
-        if (i >= 3) box(0, 100 + edge[i + 1], 320, h, HAZE + 2 * i + 1);
+        box(0, 120 - edge[i], 320, h, HAZE + 2 * i);
+        if (i >= 3) box(0, 120 + edge[i + 1], 320, h, HAZE + 2 * i + 1);
     }
-    memcpy(&gfx_vbuffer[124][0], ground, sizeof ground);
+    memcpy(&gfx_vbuffer[144][0], ground, sizeof ground);
     gfx_SetColor(WALL + 5);
     seams(fx, -fy, level.offset_x);
     seams(fy, fx, level.offset_y);
@@ -271,7 +317,7 @@ static void fixtures(unsigned loss) {
         int z, s;
         view(x, y, &z, &s);
         if (z < 120) continue;
-        int mid = 160 + 200 * s / z, h = 12800 / z, w = h * 2 / 5, top = 100 - h;
+        int mid = 160 + 200 * s / z, h = 12800 / z, w = h * 2 / 5, top = 120 - h;
         if (mid - w < 0 || mid + w >= 320 || depth[(mid - w) / 4] >= h || depth[(mid + w) / 4] >= h ||
             depth[mid / 4] >= h)
             continue;
@@ -309,41 +355,10 @@ static void details(unsigned loss) {
         if (h >= 16) continue;
         int w = (i - start) * 4;
         int trim = 1 + h / 10;
-        box(x, 100 + h - trim, w, trim, WALL + 6);
-        box(x, 100 - h, w, 1 + h / 22, WALL + 5);
+        box(x, 120 + h - trim, w, trim, WALL + 6);
+        box(x, 120 - h, w, 1 + h / 22, WALL + 5);
     }
     fixtures(loss);
-}
-
-// The needle points through walls. The route remains a navigation puzzle.
-static void needle(int dx, int dy, int radius, uint8_t color) {
-    int f, s;
-    view(dx * 128 - level.offset_x, dy * 128 - level.offset_y, &f, &s);
-    int length = (f < 0 ? -f : f) + (s < 0 ? -s : s);
-    if (!length) return;
-    gfx_SetColor(color);
-    gfx_Line(306, 211, 306 + radius * s / length, 211 - radius * f / length);
-}
-
-static void compass(void) {
-    unsigned best = 2 * CELLS;
-    int dx = 0, dy = 0;
-    for (unsigned i = 0; i < player.lost; ++i) {
-        int x = (int)(level.shards[i] % SIZE) - (int)(player.pos % SIZE);
-        int y = (int)(level.shards[i] / SIZE) - (int)(player.pos / SIZE);
-        unsigned dist = x * x + y * y;
-        if (dist < best) {
-            best = dist;
-            dx = x;
-            dy = y;
-        }
-    }
-    gfx_SetColor(CYAN);
-    gfx_Circle(306, 211, 8);
-    if (archive.trace)
-        needle((int)(archive.trace % SIZE) - (int)(player.pos % SIZE),
-               (int)(archive.trace / SIZE) - (int)(player.pos / SIZE), 11, GOLD);
-    needle(dx, dy, 7, CYAN);
 }
 
 static void terminal(void) {
@@ -353,7 +368,7 @@ static void terminal(void) {
     gfx_FillScreen(0);
     box(0, 0, 320, 34, DARK);
     gfx_SetTextFGColor(GOLD);
-    center(archive.page == READING ? "TRACE   /   RECOVERED" : "THE LIBRARY   /   TERMINAL", 13);
+    center(archive.page == READING ? "TRACE   /   RECOVERED" : "TERMINAL", 13);
     gfx_SetTextFGColor(CYAN);
     if (archive.page == READING) {
         center("A note in your handwriting.", 65);
@@ -379,11 +394,12 @@ static void terminal(void) {
             bool verify = archive.topic == VERIFY;
             unsigned fee = archive.topic == LEAVE ? 0 : verify ? VERIFY_COST : LOOKUP_COST;
             if (verify && archive.verified[archive.log[archive.index]]) center(entry_text(), 100);
-            gfx_SetTextXY(46, 124);
-            gfx_PrintString("Steps left ");
-            gfx_PrintUInt(level.budget - player.steps, 4);
-            gfx_PrintString("     Cost ");
-            gfx_PrintUInt(fee, 2);
+            if (fee) {
+                gfx_SetTextXY(104, 124);
+                gfx_PrintString("Cost ");
+                gfx_PrintUInt(fee, 2);
+                gfx_PrintString(" steps");
+            }
             gfx_SetTextFGColor(GOLD);
             if (player.steps + fee >= level.budget)
                 center("This query will fracture your sanity.", 151);
@@ -397,12 +413,25 @@ static void terminal(void) {
     gfx_SetTextFGColor(WHITE);
 }
 
+static void caption(void) {
+    const char *text = notice();
+    if (!*text) return;
+    int width = gfx_GetStringWidth(text);
+    box((320 - width) / 2 - 6, 212, width + 12, 18, INK);
+    static const uint16_t tones[] = {0, 0x2108, 0x4210, 0x6318, 0x7fff};
+    colors[CAPTION] = tones[caption_light()];
+    gfx_SetPalette(&colors[CAPTION], sizeof colors[CAPTION], CAPTION);
+    gfx_SetTextFGColor(CAPTION);
+    center(text, 217);
+    gfx_SetTextFGColor(WHITE);
+}
+
 static void landing(void) {
     gfx_SetPalette(colors, sizeof colors, 0);
     gfx_FillScreen(0);
     gfx_SetTextFGColor(WHITE);
     if (level.stage == END) {
-        center("THE END", 80);
+        center("The lights go out.", 80);
         gfx_SetTextFGColor(GOLD);
         center("You hear a door unlock.", 113);
         center("ENTER   Take the stairs", 177);
@@ -439,7 +468,7 @@ static void landing(void) {
     }
     if (stairs.panel == CONFIRM) {
         gfx_SetTextFGColor(RED);
-        center("WRONG FLOOR  /  THE VOID", 56);
+        center("THERE IS NO WAY BACK", 56);
         gfx_SetTextFGColor(WHITE);
         center("Leave the stairwell on this floor?", 95);
         gfx_SetTextXY(150, 120);
@@ -468,10 +497,7 @@ static void landing(void) {
     gfx_SetTextFGColor(WHITE);
     gfx_PrintStringXY("DOWN", 37, 65);
     gfx_PrintStringXY("UP", 256, 18);
-    center("INFINITE STAIRCASE", 181);
-    center("UP / DOWN   Change floor", 201);
-    gfx_SetTextFGColor(GOLD);
-    center("2nd   Cipher plate      ENTER   Door", 220);
+    caption();
 }
 
 void render(void) {
@@ -494,17 +520,21 @@ void render(void) {
     space(fx, fy);
     uint8_t *screen = &gfx_vbuffer[0][0];
     // Advance across the camera plane with two additions per strip.
+    bool warp = distorted();
+    unsigned phase = warp ? ripple() : 0;
     int rx = fx * 4096 + fy * 3236, ry = fy * 4096 - fx * 3236;
     for (int i = 0; i < 80; ++i, rx -= fy * 82, ry += fx * 82) {
         int dx = (rx + 2048) >> 12, dy = (ry + 2048) >> 12;
         uint8_t face;
         unsigned raw = cast_ray(dx, dy, &face);
-        unsigned h = raw > 100 ? 100 : raw;
+        unsigned h = raw > 120 ? 120 : raw;
         depth[i] = raw;
         unsigned shade = (face >> 7) + (h < 50) + (h < 28) + (h < 19) + (h < 13) + (h < 9);
-        uint8_t *p = screen + 4 * i + 320u * (100 - h);
+        uint8_t *p = screen + 4 * i + 320u * (120 - h);
         if (h >= 16) {
             unsigned u = face & 31;
+            // Adjacent wallpaper strips drift in opposite directions.
+            if (warp) u = (u + ((i & 8) ? phase : 32 - phase)) & 31;
             // Keep chase chevrons pointing down both sides of the corridor.
             if (level.stage == RUN && !(face & 128) && player.pos / SIZE == 16) u = 31 - u;
             unsigned index = raw <= 200 ? raw : 200 + (raw - 200 + 8) / 16;
@@ -514,10 +544,15 @@ void render(void) {
     }
     details(loss);
     if (level.stage == INTRO || level.stage == WON) {
-        project(BREWER, 2);
-        project(DESK, 3);
-        project(DOOR, 4);
-        project(CLOCK, 5);
+        unsigned row = player.pos / SIZE;
+        if (row >= 8) office_window();
+        if (row >= 8 || visible(DESK - SIZE)) project(DESK, 3);
+        unsigned machine = warp ? MOVED_BREWER : BREWER;
+        if (row <= 8 || visible(machine + SIZE)) project(machine, 2);
+        if (row <= 8) {
+            project(warp ? BREWER : CLOCK, 5);
+            if (player.coffee == REFILLED) project(DOOR, 4);
+        }
     } else {
         for (unsigned i = 0; i < player.lost; ++i)
             project(level.shards[i], 0);
@@ -527,24 +562,7 @@ void render(void) {
             project(level.hunter, sprite[threat()]);
         }
     }
-    box(0, 200, 320, 40, 0);
-    gfx_SetTextFGColor(GOLD);
-    gfx_PrintStringXY(level.stage == WON ? "Office   /   Escaped" : themes[level.stage].name, 7, 206);
-    if (level.stage != INTRO && level.stage != WON) {
-        gfx_SetTextXY(125, 206);
-        if (level.stage == RUN) {
-            gfx_PrintString("Gap ");
-            gfx_PrintUInt(run_distance(player.pos) - run_distance(level.hunter), 2);
-        } else {
-            gfx_PrintString("Steps ");
-            gfx_PrintUInt(level.budget - player.steps, 4);
-        }
-        gfx_PrintString("   Missing ");
-        gfx_PrintUInt(player.lost, 1);
-        if (player.lost) compass();
-    }
-    gfx_SetTextFGColor(WHITE);
-    center(notice(), 223);
+    caption();
     gfx_SwapDraw();
 }
 
@@ -648,7 +666,7 @@ void menu_draw(enum MenuPage page, unsigned choice, bool saved) {
             center("LEFT / RIGHT     Hold to turn", 98);
             center("ENTER     Use what you face", 120);
             center("CLEAR     Save and quit", 142);
-            center("Cyan needle: shard    Gold: Trace", 173);
+            center("Watch for brief messages.", 173);
         } else {
             center("Anthony Cagliano   /   CagsCalcLabs", 77);
             center("Design, story and development", 94);

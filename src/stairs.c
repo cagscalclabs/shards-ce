@@ -65,7 +65,7 @@ void stair_action(enum Action action) {
             if (stairs.floor == stairs.target) {
                 player.coffee = FULL;
                 enter(WON);
-                message = "The coffee is still warm.";
+                say("The coffee is still warm.");
             } else
                 enter(VOID);
         }

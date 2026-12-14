@@ -111,17 +111,7 @@ static bool pressed(struct Repeat *state, enum Action key, clock_t now, unsigned
 
 int main(void) {
     bool saved = load_game();
-    if (!saved)
-        message = "";
-    else if (level.stage == ZERO)
-        message = player.returns ? "A minute of silence." : "Every step takes you deeper";
-    else if (level.stage == INTRO) {
-        static const char *const hints[] = {
-            "Make coffee. ENTER to interact.", "Set the coffee on the desk.",
-            "Empty? Go back to the machine.", "Turn around. Find the door."};
-        message = hints[player.coffee];
-    } else
-        message = "Cyan: shard     Gold: Trace";
+    if (saved) resume_scene();
     gfx_Begin();
     gfx_SetDrawBuffer();
     renderer_init();
@@ -200,7 +190,6 @@ int main(void) {
             while (input() == IDLE);
             break;
         }
-        if (level.stage == INTRO && player.coffee == REFILLED && blink) dirty = true;
         if (blink && archive.page == CLOSED && level.hunter && animate_threat()) dirty = true;
         if (dirty) render();
         dirty = false;

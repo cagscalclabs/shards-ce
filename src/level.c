@@ -5,14 +5,6 @@
 struct Level level;
 const int delta[4] = {-SIZE, 1, SIZE, -1};
 
-// Distance along the two bends, measured from the pursuer's starting tile.
-unsigned run_distance(unsigned tile) {
-    unsigned x = tile % SIZE, y = tile / SIZE;
-    if (y == 3) return x - 1;
-    if (y == 16) return 40 + 28 - x;
-    return 27 + y - 3;
-}
-
 #ifdef HOST_TEST
 static void carve(uint8_t *p, unsigned w, unsigned h) {
     while (h--) {
@@ -47,8 +39,14 @@ void generate(void) {
     player.steps = player.facing = 0;
     player.pos = AT(3, 3);
     if (level.stage == INTRO || level.stage == WON) {
-        carve(level.map + AT(2, 4), 6, 3);
-        player.pos = AT(5, 6);
+        carve(level.map + AT(2, 4), 7, 4);
+        carve(level.map + AT(3, 9), 5, 4);
+        level.map[DOOR] = 0;
+        player.pos = AT(5,11);
+        if(level.stage==WON) {
+            player.pos=AT(5,12);
+            player.facing=16;
+        }
         return;
     }
     if (level.stage == VOID || level.stage == END || level.stage == STAIRS) return;

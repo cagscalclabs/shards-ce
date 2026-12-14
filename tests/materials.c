@@ -37,7 +37,7 @@ void material_tests(void) {
         unsigned rows = 0;
         for (unsigned v = 0; v < TEXELS; v++)
             rows += spans[h][v];
-        assert(rows == (h > 100 ? 200 : 2 * h) && spans[h][TEXELS] == 255);
+        assert(rows == (h > 120 ? 240 : 2 * h) && spans[h][TEXELS] == 255);
     }
     for (unsigned stage = INTRO; stage <= RUN; ++stage) {
         build_surface(material_for(stage));
@@ -46,7 +46,7 @@ void material_tests(void) {
                 assert(surface[i][j] < 8);
     }
     build_ground();
-    for (int y = 0; y < 76; y++)
+    for (int y = 0; y < 96; y++)
         for (int x = 0; x < 320; x++)
             assert(ground[y][x] >= GROUND_INK && ground[y][x] < PALETTE_SIZE);
 }

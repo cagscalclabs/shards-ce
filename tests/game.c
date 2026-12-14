@@ -244,6 +244,11 @@ static void threat_tests(void) {
     assert(level.stage == ZERO && !player.lost && !level.hunter);
 }
 
+static void repeat(enum Action key, unsigned n) {
+    while (n--)
+        act(key);
+}
+
 int main(void) {
     material_tests();
     storage_tests();
@@ -257,20 +262,48 @@ int main(void) {
         check_map();
     }
     new_game(1);
-    const enum Action intro[] = {FORWARD, FORWARD, USE,   RIGHT,   RIGHT,   FORWARD,
-                                 FORWARD, USE,     RIGHT, RIGHT,   FORWARD, FORWARD,
-                                 USE,     BACK,    RIGHT, FORWARD, FORWARD, FORWARD};
-    for (unsigned i = 0; i < sizeof intro / sizeof *intro; i++)
-        for (int j = 0; j < (intro[i] == RIGHT ? 8 : intro[i] == USE ? 1 : 2); ++j)
-            act(intro[i]);
+    assert(!level.map[DOOR] && level.map[DOOR + 1] && level.map[DOOR - 1]);
+    repeat(FORWARD, 14);
+    act(USE);
+    assert(player.coffee == FULL);
+    repeat(RIGHT, 16);
+    repeat(FORWARD, 16);
+    act(USE);
+    assert(player.coffee == SIGHTING && cup_full() && !*notice());
+    advance_time(1940, false);
+    assert(at_window() && player.facing == 8);
+    act(LEFT);
+    act(BACK);
+    assert(player.facing == 8 && player.pos == AT(5, 12));
+    advance_time(650, true);
+    assert(!at_window() && !cup_full());
+    advance_time(2610, false);
+    assert(player.coffee == SPILLED && !distorted() && player.facing == 16);
+    repeat(RIGHT, 16);
+    repeat(FORWARD, 8);
+    assert(distorted() && level.map[AT(7, 6)]);
+    repeat(FORWARD, 8);
+    repeat(LEFT, 8);
+    repeat(FORWARD, 2);
+    repeat(RIGHT, 8);
+    act(USE);
+    assert(player.coffee == REFILLED && level.map[DOOR]);
+    repeat(RIGHT, 8);
+    repeat(FORWARD, 2);
+    repeat(RIGHT, 8);
+    repeat(FORWARD, 8);
     assert(level.stage == ZERO && player.lost == 0 && level.hunter == 0);
-    assert(!advance_time(13999, false));
+    assert(strstr(notice(), "deeper"));
+    assert(!advance_time(4400, false) && caption_light() == 4);
+    assert(advance_time(599, false) && *notice() && caption_light() == 1);
+    assert(advance_time(1, false) && !*notice());
+    assert(!advance_time(8999, false));
     assert(advance_time(1, false) && light_loss() == 1);
     assert(advance_time(18000, false) && light_loss() == 2);
     assert(advance_time(14000, false) && light_loss() == 3);
     assert(strstr(notice(), "Occupancy"));
     assert(advance_time(9000, false) && light_loss() == 4);
-    assert(advance_time(1, true) && light_loss() == 0 && notice() == message);
+    assert(advance_time(1, true) && light_loss() == 0 && !*notice());
     assert(advance_time(59999, false) && !level.hunter);
     assert(advance_time(1, false) && level.stage == END);
     enter(ZERO);
@@ -279,16 +312,17 @@ int main(void) {
         act(i % 2 ? BACK : FORWARD);
     assert(player.lost == 1);
     assert(level.budget == 1280);
-    assert(light_loss() == 1 && notice() == message);
-    for (int i = 0; i < 4; i++)
+    assert(light_loss() == 1 && !*notice());
+    for (int i = 0; i < 5; i++)
         advance_time(1000, false);
-    assert(notice() != message);
+    assert(*notice());
     for (int i = 0; i < 11; i++)
         advance_time(1000, false);
-    assert(notice() == message);
+    assert(!*notice());
     level.hunter = player.pos + 7;
     assert(light_loss() == 2);
     level.hunter = player.pos + 1;
+    advance_time(1, true);
     assert(light_loss() == 3 && strstr(notice(), "badge"));
     pursue();
     assert(player.lost == 2);

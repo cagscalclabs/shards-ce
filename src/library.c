@@ -97,7 +97,7 @@ static const struct Entry entities[] = {
     {"The shadow / contact", "Contact fractures your sanity."},
     {"Observer", "Keep it in view. Walls break the gaze."},
     {"Listener", "Stop walking. Let your steps fade."},
-    {"Mimic", "Red core. No cyan compass signal."},
+    {"Mimic", "Look for red inside the glass."},
     {"Mimic / reach", "Missing pieces widen its hunting range."}};
 static unsigned entries(void) {
     if (archive.topic == FLOORS) return sizeof floors / sizeof *floors;
@@ -127,7 +127,7 @@ static void resume(void) {
     level.hunter = archive.paused_hunter;
     archive.origin = archive.paused_hunter = 0;
     archive.page = CLOSED;
-    message = "Find the pieces. Avoid the shadow.";
+    say("The room is just as I left it.");
 }
 static void query(void) {
     bool verify = archive.topic == VERIFY;
@@ -156,7 +156,7 @@ bool library_action(enum Action key) {
         else if (key == BACK) {
             archive.page = CLOSED;
             if (!archive.trace && level.stage >= FIRST && level.stage <= LAST)
-                message = "ENTER revisits the Library.";
+                say("ENTER revisits the Library.");
         }
     } else if (archive.page == RESPONSE) {
         if (key == USE) archive.page = archive.broken ? CLOSED : CATALOG;

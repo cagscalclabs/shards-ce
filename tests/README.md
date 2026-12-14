@@ -11,9 +11,11 @@ Use the matching CE libraries (GraphX 14, FileIOC 8, KeypadC 2). The two builds 
 ## Controls and smoke tests
 
 - Up and Down move half a tile forward and backward. Left and Right rotate through 32 headings. Hold either pair to repeat or steer while walking. Enter uses a nearby object in view.
-- Choose New game and walk four steps forward to the brewer. Press Enter, turn 16 taps, walk four steps and press Enter at the desk. Turn back, check the clock and walls, then walk four steps and press Enter. Back up two steps, turn eight taps right and walk into the door.
+- From New Game walk straight through the doorway to the coffee machine. Press Enter, turn around, return through the doorway and press Enter at the desk. Watch the steaming cup, the figure in the window and the empty cup. Movement is locked for 5.2 seconds. A save during the glance replays the glance on Continue.
+- Walk back through the doorway. Check that the clock reads ERR where the brewer was, the lights flicker and the wallpaper moves. At the back wall, turn four taps left to face the relocated brewer, press Enter, turn twelve more taps left and walk through the glitching door.
+- Verify the viewport fills the screen and captions disappear after five seconds even without input. No compass, location, chase gap or counters should appear. The terminal lists query costs and the landing door displays its number.
 - In Level 0 leave the keypad untouched for 60 seconds to see The End. Any key restarts the timer. Blocked movement and turns do not count as steps.
-- Alternatively walk forward and backward 512 times. Verify one missing shard and a new floor. The cyan needle points directly to the nearest shard through walls. Walk onto it to collect it. The final pickup takes precedence over a step fracture.
+- Alternatively walk forward and backward 512 times. Verify a new floor. Walk onto the cyan shard to collect it. The final pickup takes precedence over a step fracture.
 - The 16 floors combine four room layouts and four openness settings with individual palettes. Level 0 allows 1,024 steps. Add 256 per missing shard on entry, up to 2,816 on Level !. Collecting shards leaves the current budget unchanged. Each ordinary floor has one threat. In floor order, Shadow, Observer, Listener and Mimic repeat four times. Losing shards shortens movement intervals, lengthens noise memory and expands the mimic trigger radius.
 - At The End, press Enter to reach landing 000 of the Infinite Staircase. On the seventh missing shard, Level ! starts a pursuit. Run forward to the first corner, turn right, follow the corridor and turn right again. Recover all seven to return to Zero. Being caught fractures sanity normally.
 
@@ -29,7 +31,7 @@ The puzzle uses a repeating four-letter key over A–Z followed by 0–9. Add sh
 
 ### Traces and the Library
 
-Follow the gold pointer to a folded note on each ordinary floor. Cyan still points toward the nearest shard. Walk onto the note to record it. The chance of truth at pickup is (held shards minus one) divided by six. Duplicate notes share a journal entry and a verdict.
+Look for a folded gold note on each ordinary floor. Walk onto the note to record it. The chance of truth at pickup is (held shards minus one) divided by six. Duplicate notes share a journal entry and a verdict.
 
 Enter opens the Library at the Terminal. Down dismisses the note. Enter can reopen the Terminal on that floor. The hunter and movement pause during reading and consultation. Up and Down choose a category, Left and Right select a record, and Enter confirms. Disconnect returns to the suspended floor.
 
