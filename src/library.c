@@ -192,19 +192,21 @@ bool library_action(enum Action key) {
     }
     if (archive.page == CLOSED) {
         // ENTER returns to the Library once this floor's clue is in hand.
-        if (key != USE || !ordinary(level.stage) || archive.trace || level.progress != DONE || !archive.count)
+        if (key != USE || !ordinary(level.stage) || archive.trace || level.progress != DONE || !archive.count ||
+            rifting())
             return false;
         archive.topic = VERIFY;
         archive.index = archive.count - 1;
         visit();
     } else if (archive.page == READING) {
-        if (key == USE && (!ordinary(level.stage) || archive.trace))
+        // Mid-rift the floor is already going: the page only closes.
+        if (key == USE && (!ordinary(level.stage) || archive.trace || rifting()))
             archive.page = CLOSED;
         else if (key == USE)
             visit();
         else if (key == BACK) {
             archive.page = CLOSED;
-            if (!archive.trace && ordinary(level.stage))
+            if (!archive.trace && ordinary(level.stage) && !rifting())
                 say("ENTER revisits the Library.");
         }
     } else if (archive.page == RESPONSE) {

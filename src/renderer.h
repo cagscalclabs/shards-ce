@@ -1,8 +1,10 @@
 #pragma once
 #include "materials.h"
 void renderer_init(void);
+void renderer_reset(void);
 void render(void);
 bool animate_threat(void);
+bool threat_gliding(void);
 void ending(void);
 // The lights of the old world going out, on the way into the Void.
 void void_entry(void);

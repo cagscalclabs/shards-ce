@@ -119,29 +119,21 @@ static bool pressed(struct Repeat *state, enum Action key, clock_t now, unsigned
     return key != IDLE;
 }
 
-int main(void) {
-    bool saved = load_game();
-    if (saved) resume_scene();
-    gfx_Begin();
-    gfx_SetDrawBuffer();
-    renderer_init();
-#ifdef BENCHMARK
-    benchmark();
-    gfx_End();
-    return 0;
-#endif
-    if (!title(saved)) {
-        gfx_End();
-        return 0;
-    }
+// One game, from the title until Clear quits (true: leave the program) or an
+// ending plays out (false: back to the title).
+static bool play(void) {
     struct Repeat movement = {0}, steering = {0};
     clock_t last = clock();
-    bool dirty = true;
+    bool dirty = true, in_void = false;
+    enum Action walking = IDLE;
+    unsigned carry = 0, fraction = 0;
+    renderer_reset();
     for (;;) {
         kb_Scan();
-        if (kb_Data[6] & kb_Clear) {
+        // Mid-rift there is no floor to keep: the old one is already going.
+        if ((kb_Data[6] & kb_Clear) && !rifting()) {
             // Nothing is kept from the Void: the checkpoint is already gone.
-            if (level.stage == VOID && archive.page == CLOSED) break;
+            if (level.stage == VOID && archive.page == CLOSED) return true;
             gfx_Wait();
             bool finished = false;
             for (;;) {
@@ -149,7 +141,7 @@ int main(void) {
                     finished = true;
                     break;
                 }
-                menu_draw(WRITE_ERROR, 0, saved);
+                menu_draw(WRITE_ERROR, 0, true);
                 if (wait_press() == USE) continue;
                 do
                     kb_Scan();
@@ -158,7 +150,7 @@ int main(void) {
                 dirty = true;
                 break;
             }
-            if (finished) break;
+            if (finished) return true;
             continue;
         }
         enum Action key = input();
@@ -166,7 +158,6 @@ int main(void) {
         use_latched = false;
         clock_t now = clock();
         bool blink = (now >> 12) != (last >> 12);
-        static unsigned fraction;
         uint32_t elapsed = (now - last) * 1000UL + fraction;
         unsigned ms = elapsed / CLOCKS_PER_SEC;
         fraction = elapsed % CLOCKS_PER_SEC;
@@ -174,7 +165,7 @@ int main(void) {
         if (ms) {
             dirty |= advance_time(ms, key != IDLE);
         }
-        bool world = archive.page == CLOSED && (level.stage <= VOID || level.stage == LIBRARY ||
+        bool world = archive.page == CLOSED && !rifting() && (level.stage <= VOID || level.stage == LIBRARY ||
                                                 level.stage == END || (level.stage == FIREWALL && !firewall.open));
         enum Action turn = IDLE;
         if (world && key != SECOND && key != USE) {
@@ -185,8 +176,6 @@ int main(void) {
                 turn = RIGHT;
             if (key == LEFT || key == RIGHT) key = IDLE;
         }
-        static enum Action walking;
-        static unsigned carry;
         uint8_t tapped = arrows_latched;
         arrows_latched = 0;
         if (world && key == IDLE && turn == IDLE && steering.held == IDLE && walking == IDLE) {
@@ -231,7 +220,6 @@ int main(void) {
             act(key);
             dirty = true;
         }
-        static bool in_void;
         if (level.stage == VOID && archive.page == CLOSED && !in_void) {
             // The way in: the old lights go out, then the Void itself.
             in_void = true;
@@ -241,21 +229,38 @@ int main(void) {
             last = clock();
             dirty = true;
         }
-        if (archive.page == CLOSED && (void_over() || level.stage == WON)) {
+        if (archive.page == CLOSED && !rifting() && (void_over() || level.stage == WON)) {
+            // Either way out ends the same: a pause, then the title.
             erase_game();
             ending();
             do
                 kb_Scan();
             while (input() != IDLE);
-            do
-                kb_Scan();
-            while (input() == IDLE);
-            break;
+            return false;
         }
         if (blink && archive.page == CLOSED && level.hunter && animate_threat()) dirty = true;
+        // Keep drawing while a hunter in view crosses between tiles.
+        if (archive.page == CLOSED && level.hunter && threat_gliding()) dirty = true;
         if (dirty) render();
         dirty = false;
         delay(5);
+    }
+}
+
+int main(void) {
+    bool saved = load_game();
+    if (saved) resume_scene();
+    gfx_Begin();
+    gfx_SetDrawBuffer();
+    renderer_init();
+#ifdef BENCHMARK
+    benchmark();
+    gfx_End();
+    return 0;
+#endif
+    while (title(saved)) {
+        if (play()) break;
+        saved = false;
     }
     gfx_End();
     return 0;

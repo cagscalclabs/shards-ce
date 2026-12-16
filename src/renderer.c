@@ -22,11 +22,13 @@ static const struct Theme themes[] = {
     {68, 158, 169},        {171, 115, 69},  {183, 95, 193},        {58, 120, 129},
     {205, 160, 107},       {169, 175, 198}, [RUN] = {240, 38, 34}, [LIBRARY] = {187, 124, 78},
     [END] = {89, 138, 145}, [FIREWALL] = {120, 128, 168}};
-enum { LAMP = DARK + 1, PILOT, HAZE };
-enum { INK = PALETTE_SIZE, SLATE, GREEN, TEAL, ROSE, RUST, INDIGO, CREAM, CAPTION };
-static uint16_t colors[CAPTION + 1] = {[WHITE] = 0x7fff, 0x37ff, 0x7d08,         0x7f40, 0x4165,
+enum { LAMP = DARK + 1, HAZE };
+enum { INK = PALETTE_SIZE, SLATE, GREEN, TEAL, ROSE, RUST, INDIGO, CREAM, CAPTION, EMBER, LAST_EMBER = EMBER + 3 };
+static uint16_t colors[LAST_EMBER + 1] = {[WHITE] = 0x7fff, 0x37ff, 0x7d08,         0x7f40, 0x4165,
                                        0x5294,           0x1086, [INK] = 0x0421, 0x294c, 0x238a,
-                                       0x01d2,           0x7854, 0x6109,         0x1950, 0x7ef1};
+                                       0x01d2,           0x7854, 0x6109,         0x1950, 0x7ef1,
+                                       // Embers for being caught: dark red to orange.
+                                       [EMBER] = 0x2c20, 0x5041, 0x70e2, 0x7de2};
 static uint16_t depth[80];
 
 void renderer_init(void) {
@@ -44,8 +46,8 @@ static uint16_t tint(const struct Theme *t, unsigned k) {
 
 static void ramps(const struct Theme *t, enum Material m, unsigned loss, bool water);
 
+static unsigned previous = 255, dim = 255;
 static bool materials(unsigned id, unsigned loss) {
-    static unsigned previous = 255, dim = 255;
     if (previous == id && dim == loss) return false;
     enum Material m = material_for(id);
     if (previous != id) build_surface(m);
@@ -54,6 +56,9 @@ static bool materials(unsigned id, unsigned loss) {
     ramps(&themes[id], m, loss, id == FIRST + 13);
     return true;
 }
+
+// Forget the surfaces built for the last game; the Void replaces them.
+void renderer_reset(void) { previous = dim = 255; }
 
 // Wall and ground colour ramps for one theme and surface.
 static void ramps(const struct Theme *t, enum Material m, unsigned loss, bool water) {
@@ -93,7 +98,6 @@ static void base_colors(const struct Theme *t, unsigned loss) {
         colors[i] = gfx_RGBTo1555(t->r * k / 16, t->g * k / 16, t->b * k / 16);
     }
     colors[LAMP] = loss >= 3 ? 0x51e5 : loss ? 0x57bc : 0x7ffa;
-    colors[PILOT] = 0x7043;
     for (unsigned i = 0; i < 6; ++i) {
         unsigned k = (6 - i) * (6 - loss);
         colors[HAZE + 2 * i] = gfx_RGBTo1555(t->r * k / 48, t->g * k / 48, t->b * k / 48);
@@ -129,7 +133,7 @@ static void void_palette(void) {
         theme_id = id;
         ramps(&themes[id], material_for(id), 0, false);
         base_colors(&themes[id], 0);
-        colors[LAMP] = colors[PILOT] = 0;
+        colors[LAMP] = 0;
     }
     unsigned light = void_brightness();
     for (unsigned i = 0; i <= CAPTION; i++)
@@ -206,7 +210,9 @@ static const char *const art[][8] = {
     {"........", "...ss...", "...rr...", "...ss...", "...ss...", "...ss...", "...ss...", "..ssss.."},
     {"........", "...ss...", "...gg...", "...ss...", "...ss...", "...ss...", "...ss...", "..ssss.."},
     {"........", "...ss...", "...vv...", "...ss...", "...ss...", "...ss...", "...ss...", "..ssss.."},
-    {"........", "........", ".kkkkkk.", ".k.rr.k.", "..kkkk..", "...ss...", "...ss...", "..bbbb.."}};
+    {"........", "........", ".kkkkkk.", ".k.rr.k.", "..kkkk..", "...ss...", "...ss...", "..bbbb.."},
+    {"..kkkk..", "..kmmk..", "..kssk..", "..kmmk..", "..kssk..", "..kmmk..", "..kssk..", "..kkkk.."},
+    {"..kkkk..", "..knnk..", "...mm...", ".kkkkkk.", "...mm...", "...mm...", ".kkkkkk.", ".k....k."}};
 // convimg stores two pixels per byte. Palette slot zero is transparent.
 #define FRAME(name)                                                                                     \
     _Static_assert(name##_width == 16 && name##_height == 16 && name##_size == 128,                     \
@@ -235,12 +241,14 @@ FRAME(switch_red);
 FRAME(switch_gold);
 FRAME(switch_green);
 FRAME(phone);
+FRAME(cabinet);
+FRAME(chair);
 #undef FRAME
 static const uint8_t *const detailed[] = {
     shard_data,     shadow_data,    brewer_data,    desk_data,      door_data,    clock_data,
     trace_data,     observer_data,  listener_data,  mimic_data,     shadow1_data, shadow2_data,
     observer1_data, observer2_data, listener1_data, listener2_data, mimic1_data,  mimic2_data,
-    keypad_data,    mirror_data,    switch_red_data, switch_gold_data, switch_green_data, phone_data};
+    keypad_data,    mirror_data,    switch_red_data, switch_gold_data, switch_green_data, phone_data, cabinet_data, chair_data};
 // Kinds past the enemies sit after the eight alternate enemy poses.
 _Static_assert(sizeof detailed / sizeof *detailed == SPRITE_KINDS + 8, "one frame per sprite kind");
 static const uint8_t sprite_ink[16] = {0,   WHITE, CYAN,  RED,  GOLD, BROWN, GRAY,   DARK,
@@ -262,6 +270,7 @@ static unsigned motion(void) {
 }
 
 bool animate_threat(void) { return visible_threat && pose != motion(); }
+bool threat_gliding(void) { return visible_threat && gliding(); }
 
 struct Decoded {
     unsigned key;  // Which picture this is; 0 when empty.
@@ -323,29 +332,38 @@ static void find_runs(struct Decoded *d, uint8_t size) {
     d->first[size] = n;
 }
 
-static void project(unsigned tile, unsigned kind) {
+// Draw an object standing on a tile, shifted by (gx, gy) world units.
+static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     int x = (int)(tile % SIZE) - (int)(player.pos % SIZE);
     int y = (int)(tile / SIZE) - (int)(player.pos / SIZE);
     int z, side;
-    view(x * 128 - level.offset_x, y * 128 - level.offset_y, &z, &side);
+    view(x * 128 - level.offset_x + gx, y * 128 - level.offset_y + gy, &z, &side);
     if (z <= 0 || side > z + 64 || side < -z - 64) return;
     int h = 12800 / z, mid = 160 + 200 * side / z;
     if (mid < -128 || mid >= 448) return;
     bool small = kind == S_SHARD || kind == S_TRACE || kind == S_MIMIC || kind == S_KEYPAD ||
                  (kind >= S_SWITCH_RED && kind <= S_PHONE);
-    int scale = small ? h / 10 + 1 : h / 4;
-    if (scale > 32) scale = 32;
-    if (scale < 1) scale = 1;
+    // Furniture stands on the floor at half the wall's height.
+    bool prop = kind == S_DESK || kind == S_CABINET || kind == S_CHAIR;
+    // Screen pixels per art pixel, in 256ths, so an approaching object grows
+    // smoothly rather than in whole-pixel jumps. Measured on the 8-pixel
+    // silhouette; the detailed 16-pixel art uses half of it.
+    int px = small ? (h / 10 + 1) * 256 : prop ? h * 32 : h * 64;
+    if (px > 32 * 256) px = 32 * 256;
+    if (px < 256) px = 256;
     // Retain the tiny silhouettes when a full sprite would lose its details.
-    bool near = scale >= 2;
+    bool near = px >= 512;
     unsigned frame = kind >= S_KEYPAD ? kind + 8 : kind;
     if (near && tile == level.hunter && level.stage != RUN) {
         pose = motion();
         if (pose) frame = 9 + 2 * threat() + pose;
     }
     int size = near ? 16 : 8;
-    if (near) scale /= 2;
-    int left = mid - size / 2 * scale, top = 120 - size / 2 * scale;
+    if (near) px /= 2;
+    // One screen pixel per art pixel: the plain copy below.
+    if (px < 384) px = 256;
+    int span = size * px >> 8, scale = px >> 8;
+    int left = mid - span / 2, top = prop ? 120 + h - span : 120 - span / 2;
     // Decide the per-object effects once. Testing them per pixel row let the
     // compiler hoist two software divisions into the innermost loop.
     bool glitch = kind == S_PHONE && ringing();
@@ -384,7 +402,7 @@ static void project(unsigned tile, unsigned kind) {
     }
     uint8_t *buf = &gfx_vbuffer[0][0];
     uint8_t cols = size;  // Columns left for the general path.
-    if (scale == 1 && !glitch) {
+    if (px == 256 && !glitch) {
         // Distant objects: one screen pixel per sprite pixel, always on screen
         // vertically. Resolve visibility per column, then copy bytes.
         uint8_t vis[16];
@@ -414,14 +432,16 @@ static void project(unsigned tile, unsigned kind) {
     // Every column fully shown and runs known: take the fast path.
     bool whole = !glitch && d->first[0] != 255;
     int sx = left;
-    for (uint8_t col = 0; col < cols; col++, sx += scale) {
+    for (uint8_t col = 0; col < cols; col++) {
+        sx = left + (col * px >> 8);
+        int next = left + ((col + 1) * px >> 8);
         xs[col] = sx;
         if (sx >= 320) {
             whole = false;
             break;
         }
-        int a = sx < 0 ? 0 : sx, b = sx + scale > 320 ? 320 : sx + scale;
-        if (a != sx || b != sx + scale) whole = false;
+        int a = sx < 0 ? 0 : sx, b = next > 320 ? 320 : next;
+        if (a != sx || b != next) whole = false;
         for (int s = a; s < b && segs < 96;) {
             while (s < b && depth[s >> 2] > h)
                 ++s;
@@ -436,15 +456,15 @@ static void project(unsigned tile, unsigned kind) {
             s = e;
         }
     }
-    xs[cols] = sx;
+    xs[cols] = left + (cols * px >> 8);
     if (segs != cols) whole = false;
     if (segs && hunter) visible_threat = true;
     // Then draw each sprite row once as merged colour runs and copy its
     // opaque spans down the remaining screen lines of that row.
     static int16_t span_a[96], span_b[96];
-    int ty = top;
-    for (uint8_t row = 0; segs && row < size; row++, ty += scale) {
-        int y0 = ty < 0 ? 0 : ty, y1 = ty + scale > 240 ? 240 : ty + scale;
+    for (uint8_t row = 0; segs && row < size; row++) {
+        int ty = top + (row * px >> 8), tn = top + ((row + 1) * px >> 8);
+        int y0 = ty < 0 ? 0 : ty, y1 = tn > 240 ? 240 : tn;
         if (y0 >= 240) break;
         if (y1 <= y0) continue;
         uint8_t *line = buf + y0 * 320;
@@ -494,6 +514,8 @@ static void project(unsigned tile, unsigned kind) {
                 memcpy(dst + span_a[i], line + span_a[i], span_b[i] - span_a[i]);
     }
 }
+
+static void project(unsigned tile, unsigned kind) { project_at(tile, kind, 0, 0); }
 
 // ------------------------------------------------------------ wall fixtures
 // Fixtures set into walls are painted onto the face of their wall cell as
@@ -617,7 +639,8 @@ static const uint8_t *window_picture(void) {
 
 static void scene_decals(void) {
     decal_count = 0;
-    bool glitch = level.stage == FIREWALL;
+    // The Firewall's door glitches until the right code unlocks it.
+    bool glitch = level.stage == FIREWALL && !firewall.unlocked;
     if (level.stage == INTRO || level.stage == WON) {
         bool warp = distorted();
         add_decal(WINDOW, window_picture(), 28, 19, 2, 5, 1, false);
@@ -627,7 +650,11 @@ static void scene_decals(void) {
         if (player.coffee == REFILLED) add_decal(DOOR, picture(S_DOOR), 16, 16, 0, 0, 2, true);
     } else if (level.stage == END || level.stage == FIREWALL) {
         add_decal(EXIT_DOOR, picture(S_DOOR), 16, 16, 0, 0, 2, glitch);
-        if (glitch) add_decal(KEYPAD, picture(S_KEYPAD + 8), 16, 16, 8, 8, 1, false);
+        if (level.stage == FIREWALL) add_decal(KEYPAD, picture(S_KEYPAD + 8), 16, 16, 8, 8, 1, false);
+    } else if (level.stage == RUN) {
+        // A glitching door closes each end of the hallway.
+        add_decal(RUN_START_DOOR, picture(S_DOOR), 16, 16, 0, 0, 2, true);
+        add_decal(RUN_END_DOOR, picture(S_DOOR), 16, 16, 0, 0, 2, true);
     }
 }
 
@@ -728,17 +755,17 @@ static void fill_quad(const int *x, const int *y) {
     gfx_FillTriangle(x[0], y[0], x[2], y[2], x[3], y[3]);
 }
 
-static bool lamp(int x, int y, uint8_t light, bool pilot, bool slats, int *at, int *size) {
+static void lamp(int x, int y, uint8_t light, bool slats) {
     static const int8_t corner_x[4] = {-28, 28, 28, -28}, corner_y[4] = {-18, -18, 18, 18};
     int z, s;
     view(x, y, &z, &s);
-    if (z < 120) return false;
-    int mid = 160 + 200 * s / z, h = 12800 / z;
+    if (z < 120) return;
+    int h = 12800 / z;
     int sx[4], sy[4], lo = 320, hi = -1, top = 240, bottom = 0;
     for (unsigned k = 0; k < 4; k++) {
         int zk, sk;
         view(x + corner_x[k], y + corner_y[k], &zk, &sk);
-        if (zk < 64) return false;
+        if (zk < 64) return;
         sx[k] = 160 + 200 * sk / zk;
         sy[k] = 120 - 12800 / zk;
         if (sx[k] < lo) lo = sx[k];
@@ -746,10 +773,10 @@ static bool lamp(int x, int y, uint8_t light, bool pilot, bool slats, int *at, i
         if (sy[k] < top) top = sy[k];
         if (sy[k] > bottom) bottom = sy[k];
     }
-    if (hi < 0 || lo >= 320) return false;
+    if (hi < 0 || lo >= 320) return;
     // Hidden unless every wall strip across it lies beyond the fitting.
     for (int col = (lo < 0 ? 0 : lo) / 4, last = (hi > 319 ? 319 : hi) / 4; col <= last; col++)
-        if (depth[col] >= h) return false;
+        if (depth[col] >= h) return;
     gfx_SetColor(light ? light : WALL + 2);
     fill_quad(sx, sy);
     if (light) {
@@ -760,22 +787,15 @@ static bool lamp(int x, int y, uint8_t light, bool pilot, bool slats, int *at, i
             int bx = sx[3] + (sx[2] - sx[3]) * k / 8, by = sy[3] + (sy[2] - sy[3]) * k / 8;
             gfx_Line(ax, ay, bx, by);
         }
-    } else if (pilot) {
-        box(sx[1] - 2, sy[1], 2, 2, PILOT);
     }
     // A dark rim, once the fitting is big enough that it would not swallow it.
     gfx_SetColor(WALL + 5);
     for (unsigned k = 0; bottom - top >= 6 && k < 4; k++)
         gfx_Line(sx[k], sy[k], sx[(k + 1) & 3], sy[(k + 1) & 3]);
-    *at = mid;
-    *size = h;
-    return true;
 }
 
 static void lamp_over(unsigned tile, uint8_t light) {
-    int at, size;
-    lamp((int)(tile % SIZE) * 128 + 64 - world_x(), (int)(tile / SIZE) * 128 + 64 - world_y(), light, false,
-         false, &at, &size);
+    lamp((int)(tile % SIZE) * 128 + 64 - world_x(), (int)(tile / SIZE) * 128 + 64 - world_y(), light, false);
 }
 
 // Project fixtures at tile centers near the sight line. Use the same
@@ -800,10 +820,9 @@ static void fixtures(unsigned loss) {
         unsigned tile = AT((world_x() + x) >> 7, (world_y() + y) >> 7);
         enum Lamp look = lamp_state(tile);
         if (look == LAMP_PULSE || look == LAMP_RED) continue;
-        bool lit = look == LAMP_NORMAL && i + loss <= 4;
-        // Lamps flicker while something else is on the floor: that is the tell.
-        int mid, h;
-        lamp(x, y, lit ? LAMP : 0, level.hunter && look == LAMP_NORMAL, i == 1, &mid, &h);
+        // One or two of every four stutter while something shares the floor.
+        bool lit = look == LAMP_NORMAL && i + loss <= 4 && !lamp_dark(tile);
+        lamp(x, y, lit ? LAMP : 0, i == 1);
     }
     if (!ordinary(level.stage)) return;
     for (unsigned k = 0; k < SPOTS; k++) {
@@ -917,7 +936,7 @@ static void terminal(void) {
         center("A memory surfaces.", 65);
         gfx_SetTextFGColor(WHITE);
         center(entry_name(), 108);
-        center(!ordinary(level.stage) || archive.trace
+        center(!ordinary(level.stage) || archive.trace || rifting()
                    ? "ENTER  Continue"
                    : "ENTER  Library     DOWN  Keep walking",
                200);
@@ -954,6 +973,48 @@ static void terminal(void) {
         }
     }
     gfx_SetTextFGColor(WHITE);
+}
+
+// Glitch lines across the view while the floor changes. cover runs from 0
+// (clear) to 256 (every line taken). Bands of one to four lines are torn
+// sideways, smeared into a colour, or striped; at full cover nothing of the
+// floor shows, so it can change unseen.
+static void rift_lines(unsigned cover) {
+    if (!cover) return;
+    static const uint8_t inks[] = {WHITE, CYAN, RED, DARK, INK, GRAY, WALL + 2, WALL + 5, SKY, FLOOR, INK, DARK};
+    // Caught, the lines run in reds and oranges.
+    static const uint8_t embers[] = {EMBER, EMBER + 1, EMBER + 2, EMBER + 3, RED, RUST, EMBER + 1, INK,
+                                     EMBER + 2, BROWN, EMBER, EMBER + 3};
+    _Static_assert(sizeof inks == sizeof embers, "same palette count");
+    const uint8_t *set = rift() == RIFT_GRAB ? embers : inks;
+    static uint16_t state = 0x51c3;
+    uint8_t *buf = &gfx_vbuffer[0][0];
+    for (unsigned y = 0; y < 240;) {
+        state = state * 25173 + 13849;
+        uint8_t r = state >> 8, band = 1 + (state & 3);
+        if (y + band > 240) band = 240 - y;
+        if (cover >= 256 || r < cover) {
+            uint8_t mode = (state >> 4) & 3, c = set[(state >> 6) % sizeof inks];
+            for (uint8_t k = 0; k < band; k++) {
+                uint8_t *line = buf + (y + k) * 320;
+                if (mode == 0 || cover >= 224) {
+                    memset(line, c, 320);
+                } else if (mode == 1) {
+                    unsigned a = r % 200, w = 40 + (state & 127);
+                    memset(line + a, c, a + w > 320 ? 320 - a : w);
+                } else if (mode == 2) {
+                    // Tear the line sideways.
+                    unsigned shift = 8 + (r & 63);
+                    memmove(line + shift, line, 320 - shift);
+                    memset(line, c, shift);
+                } else {
+                    for (unsigned x = (r & 7); x < 320; x += 16)
+                        memset(line + x, c, x + 8 > 320 ? 320 - x : 8);
+                }
+            }
+        }
+        y += band;
+    }
 }
 
 static void caption(void) {
@@ -1035,7 +1096,7 @@ void render(void) {
             // Adjacent wallpaper strips drift in opposite directions.
             if (warp) u = (u + ((i & 8) ? phase : 32 - phase)) & 31;
             // Keep chase chevrons pointing down both sides of the corridor.
-            if (level.stage == RUN && !(face & 128) && player.pos / SIZE == 16) u = 31 - u;
+            if (level.stage == RUN && !(face & 128) && player.pos / SIZE >= 15) u = 31 - u;
             unsigned index = raw <= 200 ? raw : 200 + (raw - 200 + 8) / 16;
             const uint8_t *rows = spans[index > 255 ? 255 : index];
             const uint8_t (*tex)[TEXELS] = surface;
@@ -1092,6 +1153,11 @@ void render(void) {
         for (unsigned i = 0; i < player.lost; ++i)
             project(level.shards[i], S_SHARD);
         if (archive.trace) project(archive.trace, S_TRACE);
+        const uint16_t *props;
+        for (unsigned i = 0, n = run_props(&props); i < n; i++) {
+            static const uint8_t look[3] = {S_DESK, S_CABINET, S_CHAIR};
+            project(props[i], look[props[i] % 3]);
+        }
         for (unsigned k = 0; k < SPOTS; k++) {
             unsigned kind = spot_sprite(k);
             if (spot_console(k))
@@ -1101,9 +1167,12 @@ void render(void) {
         }
         if (level.hunter) {
             static const unsigned sprite[] = {S_SHADOW, S_OBSERVER, S_LISTENER, S_MIMIC};
-            project(level.hunter, sprite[threat()]);
+            int gx, gy;
+            glide_offset(&gx, &gy);
+            project_at(level.hunter, sprite[threat()], gx, gy);
         }
     }
+    rift_lines(rift_cover());
     caption();
     gfx_SwapDraw();
 }
@@ -1130,11 +1199,33 @@ static void blackout(void) {
     delay(900);
 }
 
+// Ease the whole palette down to black over about three seconds.
+static void fade_out(void) {
+    static uint16_t shown[CAPTION + 1];
+    for (int k = 31; k >= 0; --k) {
+        for (unsigned i = 0; i <= CAPTION; i++)
+            shown[i] = dim1555(colors[i], (unsigned)k);
+        gfx_SetPalette(shown, sizeof shown, 0);
+        delay(100);
+    }
+}
+
 void ending(void) {
     gfx_Wait();
     if (level.stage == WON) {
+        // Back at the desk. Hold there, let it go dark slowly, then say it.
+        say("Am I back? The coffee is still warm.");
         render();
         gfx_Wait();
+        delay(3500);
+        fade_out();
+        gfx_FillScreen(0);
+        gfx_SetPalette(colors, sizeof colors, 0);
+        gfx_SetTextFGColor(WHITE);
+        center("You escaped", 110);
+        gfx_SwapDraw();
+        gfx_Wait();
+        delay(3500);
         return;
     }
     // The poem is already up, over full darkness. Hold it, then let it go.
@@ -1157,6 +1248,7 @@ void ending(void) {
         center("Game over", 110);
         gfx_SwapDraw();
         gfx_Wait();
+        delay(3500);
     }
 }
 

@@ -1,4 +1,4 @@
-# Shards CE · 0.9.0 beta
+# Shards CE · 1.0
 
 A first-person puzzle game for the TI-84 Plus CE by Anthony Cagliano.
 

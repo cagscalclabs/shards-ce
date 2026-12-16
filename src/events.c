@@ -18,11 +18,10 @@ const char *notice(void) { return message; }
 unsigned caption_light(void) { return remaining >= 600 ? 4 : (remaining + 149) / 150; }
 
 void begin_sighting(void) {
-    // Lean in to set down the mug, then look left toward the window.
+    // Set down the mug and stand back a little, so the desk fills the view
+    // with the office around it. Then look left toward the window.
     player.coffee = SIGHTING;
-    player.pos = AT(5, 12);
-    level.offset_x = level.offset_y = 0;
-    player.facing = 16;
+    desk_view();
     scene_ms = 0;
     say("");
 }
@@ -46,11 +45,11 @@ static bool office_time(unsigned ms) {
         } else if (scene_ms < 900)
             player.facing = 16;
         else if (scene_ms < 1940)
-            player.facing = 15 - (scene_ms - 900) / 130;
+            player.facing = 15 - (scene_ms - 900) / 149;
         else if (scene_ms < 3000)
-            player.facing = 8;
+            player.facing = GLANCE;
         else if (scene_ms < 4040)
-            player.facing = 8 + (scene_ms - 3000) / 130;
+            player.facing = GLANCE + (scene_ms - 3000) / 149;
         else
             player.facing = 16;
         return before / 130 != scene_ms / 130 || !scene_ms;
@@ -87,12 +86,26 @@ static unsigned distance_to_hunter(void) {
 }
 
 // Cosmetic flicker uses its own generator so it never shifts the floors.
-static unsigned flicker_ms;
-static bool flicker_dark, stutter;
+static unsigned flicker_ms, stutter_ms, pick_ms;
+static bool flicker_dark, stutter_dark;
+static uint8_t pick;
 static unsigned glimmer(unsigned limit) {
     static uint16_t state = 0x2f6b;
     state = state * 25173 + 13849;
     return (state >> 4) % limit;
+}
+
+// Whatever shares the floor shows in the ceiling lamps: one in four stutters
+// while it waits, two in four once it is on the move.
+unsigned stirring(void) {
+    if (!ordinary(level.stage) || !level.hunter) return 0;
+    return hunter_moves(silence_ms) ? 2 : 1;
+}
+
+bool lamp_dark(unsigned tile) {
+    unsigned n = stutter_dark ? stirring() : 0;
+    // Lamps hang one per tile, so any four in a row hold each residue once.
+    return n && ((tile % SIZE + tile / SIZE + pick) & 3) < n;
 }
 
 unsigned light_loss(void) {
@@ -191,8 +204,9 @@ static const char *lost_thought(void) {
 void resume_scene(void) {
     void_ms = 0;
     queued = NULL;
-    idle_ms = floor_ms = chase_ms = scene_ms = proximity = flicker_ms = 0;
-    flicker_dark = stutter = hinted = reported = false;
+    idle_ms = floor_ms = chase_ms = scene_ms = proximity = flicker_ms = pick_ms = 0;
+    stutter_ms = 250 + glimmer(1500);
+    flicker_dark = stutter_dark = hinted = reported = false;
     task_reset_timers();
     silence_ms = 3000;
     say("");
@@ -243,6 +257,61 @@ void resume_scene(void) {
     shaken = false;
 }
 
+// The rift between floors. A fracture first holds still on a thought, then
+// glitch lines build until they fill the screen. The floor changes behind
+// them, and they clear. The escape through the Firewall's door does the same
+// without the pause, and lands back at the desk.
+enum { RIFT_HOLD = 1600, RIFT_RISE = 1500, RIFT_FALL = 1500 };
+static uint8_t rift_kind;
+static unsigned rift_ms;
+
+static unsigned rift_peak(void) { return (rift_kind == RIFT_FRACTURE ? RIFT_HOLD : 0) + RIFT_RISE; }
+
+void begin_rift(enum Rift kind) {
+    rift_kind = kind;
+    rift_ms = 0;
+    queued = NULL;
+    if (kind == RIFT_FRACTURE) say(lost_thought());
+}
+
+enum Rift rift(void) { return rift_kind; }
+
+bool rifting(void) { return rift_kind != 0; }
+
+unsigned rift_cover(void) {
+    if (!rift_kind) return 0;
+    unsigned peak = rift_peak(), start = peak - RIFT_RISE;
+    if (rift_ms < start) return 0;
+    if (rift_ms < peak) return (rift_ms - start) * 256u / RIFT_RISE;
+    unsigned left = rift_ms - peak;
+    return left >= RIFT_FALL ? 0 : (RIFT_FALL - left) * 256u / RIFT_FALL;
+}
+
+static void rift_time(unsigned ms) {
+    unsigned peak = rift_peak(), before = rift_ms;
+    rift_ms += ms;
+    if (before < peak && rift_ms >= peak) {
+        uint8_t kind = rift_kind;
+        if (kind == RIFT_FRACTURE) {
+            fracture();
+            // The thought came before; now just say where this is.
+            queued = NULL;
+            if (ordinary(level.stage)) say(floor_name(level.stage));
+        } else if (kind == RIFT_GRAB) {
+            // Taken: the thought comes on arrival, then the floor's name.
+            fracture();
+        } else {
+            player.coffee = FULL;
+            enter(WON);
+            say("Am I back? The coffee is still warm.");
+        }
+        // The Void makes its own entrance.
+        rift_kind = level.stage == VOID ? 0 : kind;
+        rift_ms = peak;
+    }
+    if (rift_kind && rift_ms >= peak + RIFT_FALL) rift_kind = 0;
+}
+
 void enter(uint8_t stage) {
     level.stage = stage;
     generate();
@@ -288,6 +357,11 @@ bool advance_time(unsigned ms, bool active) {
             refresh = before != caption_light();
         }
     }
+    if (rift_kind) {
+        // Everything else holds still while the floor changes.
+        rift_time(ms);
+        return true;
+    }
     if (level.stage == VOID) {
         unsigned before = void_ms / 80;
         void_ms += ms;
@@ -316,28 +390,32 @@ bool advance_time(unsigned ms, bool active) {
         uint8_t stage = level.stage;
         if (task_tick(ms, active)) refresh = true;
         if (level.stage != stage || archive.page != CLOSED) return true;
-        // Something else on the floor sets the lights stuttering: that is the
-        // tell. Floors that always flicker stutter harder while it is here.
-        bool hunted = level.hunter != 0;
-        if (hunted != stutter) {
-            // It has just arrived: a lit spell first, then the stutter.
-            stutter = hunted;
-            if (hunted) {
-                flicker_ms = 250 + glimmer(1800);
-                refresh |= flicker_dark;
-                flicker_dark = false;
-            }
-        }
-        if ((level.light & FLICKER) || hunted) {
+        if (level.light & FLICKER) {
             if (ms >= flicker_ms) {
                 flicker_dark = !flicker_dark;
-                flicker_ms = flicker_dark ? 60 + glimmer(hunted ? 160 : 300)
-                                          : (hunted ? 250 + glimmer(1800) : 400 + glimmer(5000));
+                flicker_ms = flicker_dark ? 60 + glimmer(300) : 400 + glimmer(5000);
                 refresh = true;
             } else
                 flicker_ms -= ms;
-        } else if (flicker_dark) {
-            flicker_dark = false;
+        }
+        // The lamps that stutter for an occupant change every few seconds.
+        if (level.hunter) {
+            if (ms >= pick_ms) {
+                pick = (pick + 1 + glimmer(3)) & 3; // never the same ones twice
+                pick_ms = 2500 + glimmer(2500);
+                refresh |= stutter_dark;
+            } else
+                pick_ms -= ms;
+            if (ms >= stutter_ms) {
+                stutter_dark = !stutter_dark;
+                stutter_ms = stutter_dark ? 70 + glimmer(180) : 180 + glimmer(900);
+                refresh = true;
+            } else
+                stutter_ms -= ms;
+        } else if (stutter_dark) {
+            // Gone: the lamps settle, after a lit spell should it come back.
+            stutter_dark = false;
+            stutter_ms = 250 + glimmer(1500);
             refresh = true;
         }
         // The floor's name first, then its task, then the building's report.
@@ -367,7 +445,13 @@ bool advance_time(unsigned ms, bool active) {
                 refresh = true;
             }
             proximity = zone;
+        } else if (!level.progress) {
+            // Level !'s chaser waits until you run, or until you see it.
+            if (player.steps < RUN_WAKE_STEPS && !can_see_hunter()) return refresh;
+            level.progress = 1;
+            chase_ms = 0;
         }
+        glide_tick(ms);
         if (silence_ms < 3000) silence_ms += ms;
         if (!hunter_moves(silence_ms)) {
             chase_ms = 0;

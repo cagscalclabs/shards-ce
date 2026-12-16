@@ -69,9 +69,8 @@ void firewall_action(enum Action action) {
     case USE:
         firewall.open = 0;
         if (!memcmp(firewall.entry, firewall.code, CODE_DIGITS)) {
-            player.coffee = FULL;
-            enter(WON);
-            say("The coffee is still warm.");
+            firewall.unlocked = 1;
+            say("ACCESS GRANTED. The door unlocks.");
             return;
         }
         firewall.lamps &= ~(1u << furthest_lamp());

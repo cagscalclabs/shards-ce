@@ -63,7 +63,7 @@ unsigned cast_ray(int dx, int dy, uint8_t *face) {
     unsigned height = 100 * speed / (dist ? dist : 1);
     // Distant walls are flat shaded. Skip the texture coordinate and its division,
     // except in the small fixed rooms where fixtures are painted on the walls.
-    if (height < 16 && (ordinary(level.stage) || level.stage == ZERO || level.stage == RUN)) {
+    if (height < 16 && (ordinary(level.stage) || level.stage == ZERO)) {
         *face = vertical ? 128 : 0;
         return height;
     }

@@ -37,6 +37,79 @@ static unsigned roll_wide(unsigned limit) {
     return r % limit;
 }
 
+static void seed_cell(int cx, int cy);
+static uint8_t cell_roll(uint8_t limit);
+
+// Level !: one continuous hallway, three tiles wide, between two glitching
+// doors. Turn right at both corners. The chaser starts well back and waits
+// until you run or look at it, and furniture stands in the way.
+static void run_hall(void) {
+    carve(level.map + AT(1, 2), 29, 3);
+    carve(level.map + AT(27, 2), 3, 16);
+    carve(level.map + AT(1, 15), 29, 3);
+    player.pos = AT(16, 3);
+    player.facing = EAST;
+    level.hunter = AT(2, 3);
+    const uint16_t route[] = {AT(19, 3),  AT(24, 3),  AT(28, 6), AT(28, 12),
+                              AT(23, 16), AT(13, 16), AT(3, 16)};
+    memcpy(level.shards, route, sizeof route);
+    // The furniture is drawn from this run's own seed.
+    do
+        level.world = (uint32_t)random_byte() << 24 | (uint32_t)random_byte() << 16 | random_byte() << 8 | random_byte();
+    while (!level.world);
+}
+
+// The furniture weaves across the hall: two pieces in the first stretch,
+// two down the side, four along the last, each in a different lane from the
+// one before, so you must keep crossing the hall. One per cross-section, a
+// few tiles apart, so a lane is always open.
+uint16_t run_furniture[RUN_PROPS];
+unsigned run_props(const uint16_t **out) {
+    static uint32_t built;
+    uint16_t *props = run_furniture;
+    *out = props;
+    if (level.stage != RUN || !level.world) return 0;
+    if (built == level.world) return RUN_PROPS;
+    built = level.world;
+    seed_cell(7, 11);
+    unsigned lane = cell_roll(3);
+    for (unsigned i = 0; i < RUN_PROPS; i++) {
+        if (i) lane = (lane + 1 + cell_roll(2)) % 3;
+        unsigned along = cell_roll(2), tile;
+        for (;;) {
+            if (i < 2)
+                tile = AT(20 + 4 * i + along, 2 + lane);
+            else if (i < 4)
+                tile = AT(27 + lane, 7 + 4 * (i - 2) + along);
+            else
+                tile = AT(22 - 5 * (i - 4) - along, 15 + lane);
+            bool shard = false;
+            for (unsigned k = 0; k < MAX_LOST - 1; k++)
+                shard |= level.shards[k] == tile;
+            if (!shard) break;
+            lane = lane == 1 ? 0 : 1; // Off the shard's centre lane.
+        }
+        props[i] = tile;
+    }
+    return RUN_PROPS;
+}
+
+bool run_prop(unsigned tile) {
+    const uint16_t *props;
+    for (unsigned i = 0, n = run_props(&props); i < n; i++)
+        if (props[i] == tile) return true;
+    return false;
+}
+
+// Standing back from the desk: close enough that it fills most of the view,
+// far enough to see the office around it.
+void desk_view(void) {
+    player.pos = AT(5, 11);
+    level.offset_x = 0;
+    level.offset_y = 32;
+    player.facing = 16;
+}
+
 // Open reading room with paired stacks and three short browsing aisles.
 void library_room(void) {
     memset(level.map, 1, CELLS);
@@ -650,10 +723,7 @@ void generate(void) {
         carve(level.map + AT(3, 9), 5, 4);
         level.map[DOOR] = 0;
         player.pos = AT(5, 11);
-        if (level.stage == WON) {
-            player.pos = AT(5, 12);
-            player.facing = 16;
-        }
+        if (level.stage == WON) desk_view();
         return;
     }
     if (level.stage == LIBRARY) {
@@ -679,16 +749,7 @@ void generate(void) {
         return;
     }
     if (level.stage == RUN) {
-        // One continuous route. Turn right at both corners.
-        carve(level.map + AT(1, 3), 28, 1);
-        carve(level.map + AT(28, 3), 1, 14);
-        carve(level.map + AT(3, 16), 26, 1);
-        player.pos = AT(7, 3);
-        player.facing = EAST;
-        level.hunter = AT(1, 3);
-        const uint16_t route[] = {AT(12, 3),  AT(21, 3),  AT(28, 3), AT(28, 11),
-                                  AT(28, 16), AT(15, 16), AT(3, 16)};
-        memcpy(level.shards, route, sizeof route);
+        run_hall();
         return;
     }
     if (level.stage == ZERO) {

@@ -30,6 +30,32 @@ bool hunter_moves(unsigned silence_ms) {
     }
 }
 
+// The hunter steps a tile at a time, but is seen to cross the gap: drawn
+// trailing back toward the tile it left, closing the distance over a moment.
+static unsigned glide_from, glide_to, glide_ms;
+
+static unsigned glide_length(void) {
+    unsigned interval = pursuit_interval();
+    return interval < 600 ? interval : 600;
+}
+
+void glide_tick(unsigned ms) {
+    if (glide_ms < 60000) glide_ms += ms;
+}
+
+bool gliding(void) { return level.hunter && level.hunter == glide_to && glide_ms < glide_length(); }
+
+void glide_offset(int *x, int *y) {
+    *x = *y = 0;
+    if (!gliding()) return;
+    int dx = (int)(glide_from % SIZE) - (int)(glide_to % SIZE), dy = (int)(glide_from / SIZE) - (int)(glide_to / SIZE);
+    // Anything but one step (a respawn, the window sliding) just appears.
+    if (dx * dx + dy * dy != 1) return;
+    int left = (int)(glide_length() - glide_ms) * 128 / (int)glide_length();
+    *x = dx * left;
+    *y = dy * left;
+}
+
 // Search out from the player. Stop as soon as we know the hunter's next tile.
 void pursue(void) {
     uint8_t *seen = mark;
@@ -43,8 +69,12 @@ void pursue(void) {
             unsigned n = p + delta[d];
             if (seen[n]) continue;
             if (n == level.hunter) {
+                glide_from = n;
+                glide_to = p;
+                glide_ms = 0;
                 level.hunter = p;
-                if (p == player.pos) fracture();
+                // Caught: the floor goes red and tears away.
+                if (p == player.pos) begin_rift(RIFT_GRAB);
                 return;
             }
             seen[n] = 1;

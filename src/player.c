@@ -136,7 +136,7 @@ static unsigned stride;
 
 bool stride_on(bool reverse, unsigned units) {
     if (level.stage == INTRO && player.coffee == SIGHTING) return false;
-    if (archive.page != CLOSED || level.stage == WON || firewall.open) return false;
+    if (archive.page != CLOSED || level.stage == WON || firewall.open || rifting()) return false;
     uint8_t stage = level.stage;
     task_step(reverse);
     if (level.stage != stage || archive.page != CLOSED) return true;
@@ -191,8 +191,9 @@ bool stride_on(bool reverse, unsigned units) {
     if (stride < 64) return true;
     stride -= 64;
     if (++player.steps >= level.budget) {
+        // Freeze, then the glitch carries you to the next floor.
         stride = 0;
-        fracture();
+        begin_rift(RIFT_FRACTURE);
         return true;
     }
     // One warning per floor before the allowance runs out.
@@ -203,7 +204,8 @@ bool stride_on(bool reverse, unsigned units) {
 
 void act(enum Action action) {
     if (level.stage == INTRO && player.coffee == SIGHTING) return;
-    if (library_action(action)) return;
+    // Pages still answer mid-rift; the floor itself does not.
+    if (library_action(action) || rifting()) return;
     if (level.stage == WON || (level.stage == VOID && action != LEFT && action != RIGHT)) return;
     if (level.stage == FIREWALL && firewall.open) {
         firewall_action(action);
@@ -225,10 +227,18 @@ void act(enum Action action) {
             archive.index = 0;
         } else if (level.stage == END && in_reach(EXIT_DOOR))
             enter(FIREWALL);
-        else if (level.stage == FIREWALL && in_reach(KEYPAD))
-            firewall.open = 1;
-        else if (level.stage == FIREWALL && in_reach(FIREWALL_DOOR))
-            say("It will not open. The keypad blinks.");
+        else if (level.stage == FIREWALL && in_reach(KEYPAD)) {
+            if (firewall.unlocked)
+                say("ACCESS GRANTED. The door is open.");
+            else
+                firewall.open = 1;
+        }
+        else if (level.stage == FIREWALL && in_reach(FIREWALL_DOOR)) {
+            if (firewall.unlocked)
+                begin_rift(RIFT_ESCAPE);
+            else
+                say("It will not open. The keypad blinks.");
+        }
         else if (ordinary(level.stage))
             task_use();
         return;

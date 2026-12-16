@@ -22,7 +22,8 @@ CXXFLAGS = -Wall -Wextra -Oz
 GFXDIR = art
 SPRITE_NAMES = brewer clock desk door listener listener1 listener2 mimic mimic1 mimic2 \
                observer observer1 observer2 shadow shadow1 shadow2 shard trace \
-               keypad mirror switch_red switch_gold switch_green phone
+               keypad mirror switch_red switch_gold switch_green phone \
+               cabinet chair
 SPRITE_INPUTS = $(addprefix art/sprites/,$(addsuffix .png,$(SPRITE_NAMES)))
 SPRITE_BASES = $(addprefix obj/gfx/,$(SPRITE_NAMES))
 SPRITE_FILES = $(addsuffix .c,$(SPRITE_BASES)) $(addsuffix .h,$(SPRITE_BASES)) obj/gfx/sprites.h

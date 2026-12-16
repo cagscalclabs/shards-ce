@@ -5,7 +5,7 @@
 enum { CODE_DIGITS = 4, FIREWALL_LAMPS = 3, CIPHER_LENGTH = 13 };
 struct Firewall {
     uint8_t key, code[CODE_DIGITS], entry[CODE_DIGITS];
-    uint8_t cursor, lamps, open;
+    uint8_t cursor, lamps, open, unlocked;
 };
 extern struct Firewall firewall;
 extern const uint16_t firewall_lamp[FIREWALL_LAMPS];

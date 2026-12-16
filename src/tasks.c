@@ -221,10 +221,12 @@ bool task_use(void) {
     }
     case PHONE:
         if (!in_reach(level.spot[0])) return false;
-        if ((v == 0 && ringing()) || (v == 1 && ringing() && cycle_ms >= 3000) || (v == 2 && !ringing()))
+        // "Three times" counts whole rings heard, so the fourth ring, or the
+        // silence after the third, are both the time to answer.
+        if ((v == 0 && ringing()) || (v == 1 && level.progress >= 3) || (v == 2 && !ringing()))
             succeed();
         else {
-            if (v == 3) level.progress = 0;
+            if (v == 1 || v == 3) level.progress = 0;
             say(ringing() ? "The line goes dead." : "Dial tone.");
         }
         return true;
@@ -346,7 +348,9 @@ bool task_tick(unsigned ms, bool input) {
         bool start = cycle_ms < before, stop = before < 4000 && cycle_ms >= 4000;
         int x = (int)(level.spot[0] % SIZE) - (int)(player.pos % SIZE);
         int y = (int)(level.spot[0] / SIZE) - (int)(player.pos / SIZE);
-        if (start && x * x + y * y <= 144 && !*notice()) say("A phone is ringing.");
+        bool earshot = x * x + y * y <= 144;
+        if (start && earshot && !*notice()) say("A phone is ringing.");
+        if (v == 1 && stop && earshot && level.progress < 3) ++level.progress;
         if (v == 3) {
             if (start) level.progress = near(level.spot[0]);
             if (ringing() && !near(level.spot[0])) level.progress = 0;
@@ -464,6 +468,7 @@ unsigned spot_sprite(unsigned index) {
 }
 
 bool solid_spot(unsigned tile) {
+    if (level.stage == RUN) return tile && run_prop(tile);
     if (!ordinary(level.stage) || !tile) return false;
     for (unsigned i = 0; i < SPOTS; i++)
         if (level.spot[i] == tile && (spot_sprite(i) || spot_console(i))) return true;

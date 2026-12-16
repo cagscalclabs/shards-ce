@@ -89,6 +89,13 @@ static void stand(unsigned tile) {
     level.offset_x = level.offset_y = 0;
 }
 
+// Let a rift between floors play out.
+static void finish_rift(void) {
+    for (unsigned t = 0; rifting() && t < 10000; t += 100)
+        advance_time(100, false);
+    assert(!rifting());
+}
+
 static void wait(unsigned ms) {
     for (; ms >= 100; ms -= 100)
         advance_time(100, false);
@@ -210,10 +217,23 @@ static void solve(unsigned task) {
             wait(500);
             act(USE);
         } else if (v == 1) {
+            // Answering early hangs up and the count starts over.
             wait(1000);
             act(USE);
-            assert(!solved());
-            wait(2100);
+            assert(!solved() && level.progress == 0);
+            for (unsigned t = 0; t < 40000 && level.progress < 2; t += 100)
+                wait(100);
+            assert(level.progress == 2 && !ringing());
+            act(USE);
+            assert(!solved() && level.progress == 0);
+            // Three whole rings, then answer once the fourth begins.
+            for (unsigned t = 0; t < 60000 && level.progress < 3; t += 100)
+                wait(100);
+            assert(level.progress == 3 && !ringing());
+            for (unsigned t = 0; t < 15000 && !ringing(); t += 100)
+                wait(100);
+            assert(ringing());
+            // (The silence straight after the third passes the same count.)
             act(USE);
         } else if (v == 2) {
             wait(500);
@@ -525,7 +545,19 @@ static void ending_tests(void) {
     enter(FIREWALL);
     open_keypad();
     enter_code(firewall.code);
-    assert(level.stage == WON && player.coffee == FULL && strstr(notice(), "warm"));
+    // The code unlocks the door; walking through it is the way home.
+    assert(level.stage == FIREWALL && firewall.unlocked && !firewall.open && strstr(notice(), "GRANTED"));
+    act(USE);
+    assert(!firewall.open && strstr(notice(), "open"));
+    stand(FIREWALL_DOOR + SIZE);
+    player.facing = 0;
+    act(USE);
+    assert(rifting() && level.stage == FIREWALL);
+    for (unsigned t = 0; level.stage == FIREWALL && t < 3000; t += 100)
+        advance_time(100, false);
+    assert(level.stage == WON && player.coffee == FULL && rifting());
+    assert(!strcmp(notice(), "Am I back? The coffee is still warm."));
+    finish_rift();
 }
 
 void storage_tests(void);
@@ -578,17 +610,106 @@ static void threat_tests(void) {
     archive.trace = player.pos + delta[player.facing / EAST];
     player.steps = level.budget - 1;
     act(FORWARD);
-    assert(archive.page == READING && level.stage == RUN);
+    // The clue is read first; the floor holds still until the page closes.
+    assert(archive.page == READING && level.stage == FIRST && rifting());
+    unsigned held = player.pos;
+    act(FORWARD);
+    assert(player.pos == held);
     act(USE);
-    assert(archive.page == CLOSED);
+    assert(archive.page == CLOSED && rifting() && rift_cover() == 0);
+    act(FORWARD);
+    assert(player.pos == held && level.stage == FIRST);
+    // The lines build to cover everything; the floor changes behind them.
+    bool covered = false;
+    for (unsigned t = 0; level.stage == FIRST && t < 5000; t += 100) {
+        advance_time(100, false);
+        covered |= rift_cover() >= 250;
+    }
+    assert(covered && level.stage == RUN && rift_cover() >= 240);
+    finish_rift();
     assert(level.stage == RUN && player.lost == 7 && !archive.trace);
-    for (int i = 0; i < 6; i++)
-        advance_time(350, false);
-    assert(level.stage == VOID);
+    // The chaser starts well back and waits: standing still, facing away,
+    // nothing comes.
+    assert(level.hunter == AT(2, 3) && player.pos == AT(16, 3) && player.facing == EAST);
+    for (unsigned t = 0; t < 10000; t += 100) {
+        advance_time(100, false);
+        assert(level.stage == RUN && level.hunter == AT(2, 3) && !level.progress);
+    }
+    // Turn to look at it, and it comes.
+    for (unsigned i = 0; i < 16; i++)
+        act(RIGHT);
+    assert(can_see_hunter());
+    advance_time(100, false);
+    assert(level.progress);
+    // Caught: the lines run red, and the last shard is gone.
+    for (unsigned t = 0; level.stage == RUN && !rifting() && t < 8000; t += 100)
+        advance_time(100, false);
+    assert(rift() == RIFT_GRAB && level.stage == RUN);
+    for (unsigned t = 0; level.stage == RUN && t < 3000; t += 100)
+        advance_time(100, false);
+    assert(level.stage == VOID && !rifting());
+    // Running wakes it too: four tiles from the start.
+    new_game(22);
+    player.lost = 6;
+    fracture();
+    level.world = 0; // No furniture in the way for this one.
+    for (unsigned i = 0; i < RUN_WAKE_STEPS - 1; i++) {
+        assert(stride_on(false, 64));
+        advance_time(100, false);
+        assert(!level.progress && level.hunter == AT(2, 3));
+    }
+    assert(stride_on(false, 64));
+    advance_time(100, false);
+    assert(level.progress);
+    // The hallway: three wide, glitching doors at both ends, and furniture
+    // woven across it, one piece per cross-section, never every lane.
+    for (unsigned seed = 1; seed <= 40; seed++) {
+        new_game(seed);
+        player.lost = 6;
+        fracture();
+        assert(level.stage == RUN && level.map[RUN_START_DOOR] && level.map[RUN_END_DOOR]);
+        assert(!level.map[RUN_START_DOOR + 1] && !level.map[RUN_END_DOOR + 1]);
+        const uint16_t *props;
+        assert(run_props(&props) == RUN_PROPS);
+        unsigned lanes = 0;
+        for (unsigned k = 0; k < RUN_PROPS; k++) {
+            unsigned t = props[k];
+            assert(!level.map[t] && solid_spot(t) && t != player.pos && t != level.hunter);
+            for (unsigned i = 0; i < 7; i++)
+                assert(level.shards[i] != t);
+            // Neighbours along the route sit in different lanes, mostly.
+            unsigned lane = k < 2 ? t / SIZE - 2 : k < 4 ? t % SIZE - 27 : t / SIZE - 15;
+            assert(lane < 3);
+            lanes |= 1u << lane;
+            for (unsigned j = 0; j < k; j++) {
+                int dx = (int)(props[j] % SIZE) - (int)(t % SIZE), dy = (int)(props[j] / SIZE) - (int)(t / SIZE);
+                assert(dx * dx + dy * dy >= 9);
+            }
+        }
+        assert(lanes != 1 && lanes != 2 && lanes != 4);
+        // Every shard, and so the far door, can still be reached.
+        unsigned queue[CELLS], end = 1;
+        bool seen[CELLS] = {0};
+        queue[0] = player.pos;
+        seen[player.pos] = true;
+        for (unsigned i = 0; i < end; i++)
+            for (unsigned d = 0; d < 4; d++) {
+                unsigned n = queue[i] + delta[d];
+                if (!level.map[n] && !seen[n] && !solid_spot(n)) {
+                    seen[n] = true;
+                    queue[end++] = n;
+                }
+            }
+        for (unsigned i = 0; i < 7; i++)
+            assert(seen[level.shards[i]]);
+    }
     new_game(21);
     player.lost = 6;
     fracture();
-    const int lengths[] = {21, 13, 25};
+    // Walk the centre of the hall, passing through the furniture (tested
+    // above): the world's seed of zero builds none.
+    level.world = 0;
+    const int lengths[] = {12, 13, 25};
     for (int leg = 0; leg < 3; leg++) {
         if (leg) {
             for (int j = 0; j < 8; j++) {
@@ -774,30 +895,53 @@ static void void_tests(void) {
     assert(void_time() >= 42000 && void_time() < 47000);
 }
 
-// A hunter on the floor sets the lamps stuttering; with it gone they hold.
+// Lamps tell what shares the floor: none stutter when it is empty, one in
+// four while the occupant waits, two in four while it hunts. Which ones
+// varies, and the room's light as a whole holds steady.
+static unsigned dark_lamps(unsigned row) {
+    unsigned n = 0;
+    for (unsigned x = 4; x < 8; x++)
+        n += lamp_dark(AT(x, row));
+    return n;
+}
+
 static void flicker_tests(void) {
     new_game(5);
     player.lost = 1;
     enter(FIRST); // Overgrowth: a steady floor of its own.
     assert(!(level.light & FLICKER));
-    unsigned hunter = level.hunter ? level.hunter : far_tile(6, NULL);
+    unsigned far = far_tile(10, NULL);
+    assert(far);
     level.hunter = 0;
-    unsigned base = light_loss();
-    for (unsigned t = 0; t < 8000; t += 100) {
+    for (unsigned t = 0; t < 8000; t += 50) {
+        advance_time(50, false);
         level.hunter = 0;
-        advance_time(100, false);
-        assert(light_loss() == base);
+        assert(!stirring() && !dark_lamps(5) && !dark_lamps(9));
     }
-    bool dark = false, bright = false;
-    for (unsigned t = 0; t < 12000; t += 20) {
-        level.hunter = hunter;
-        advance_time(20, false);
-        level.hunter = 0;
-        unsigned loss = light_loss();
-        dark |= loss >= base + 2;
-        bright |= loss == base;
+    for (unsigned waiting = 1; waiting <= 2; waiting++) {
+        // A mimic out of range waits; a shadow always hunts.
+        level.threat = waiting == 1 ? MIMIC : SHADOW;
+        unsigned most = 0, seen = 0, loss = 99;
+        bool steady = true;
+        for (unsigned t = 0; t < 40000; t += 20) {
+            level.hunter = far;
+            advance_time(20, false);
+            level.hunter = far;
+            assert(stirring() == waiting);
+            unsigned n = dark_lamps(5);
+            assert(n == 0 || n == waiting);
+            most = n > most ? n : most;
+            for (unsigned x = 4; x < 8; x++)
+                if (lamp_dark(AT(x, 5))) seen |= 1u << x;
+            unsigned l = light_loss();
+            if (loss == 99) loss = l;
+            steady &= l == loss;
+        }
+        assert(most == waiting && steady);
+        // Over time, every lamp in the row takes a turn.
+        assert((seen & 0xF0) == 0xF0);
     }
-    assert(dark && bright);
+    level.hunter = 0;
 }
 
 int main(void) {
@@ -820,10 +964,10 @@ int main(void) {
     act(USE);
     assert(player.coffee == SIGHTING && cup_full() && !*notice());
     advance_time(1940, false);
-    assert(at_window() && player.facing == 8);
+    assert(at_window() && player.facing == GLANCE);
     act(LEFT);
     act(BACK);
-    assert(player.facing == 8 && player.pos == AT(5, 12));
+    assert(player.facing == GLANCE && player.pos == AT(5, 11) && level.offset_y == 32);
     advance_time(650, true);
     assert(!at_window() && !cup_full());
     advance_time(2610, false);
@@ -874,14 +1018,18 @@ int main(void) {
         // A single warning at three quarters of the allowance.
         if (i == 383) assert(strstr(notice(), "hum"));
     }
-    assert(player.lost == 1 && level.budget == 1280 && ordinary(level.stage));
-    // A thought of one's own first, then the floor's name.
-    assert(*notice() && strcmp(notice(), floor_name(level.stage)));
+    // Out of steps: freeze on a thought of one's own, then the glitch takes
+    // over and clears on the next floor, which names itself.
+    assert(level.stage == ZERO && rifting() && *notice());
     const char *thought = notice();
-    advance_time(4900, false);
-    assert(notice() == thought);
-    advance_time(200, false);
+    unsigned frozen = player.pos;
+    act(FORWARD);
+    assert(player.pos == frozen && notice() == thought);
+    for (unsigned t = 0; level.stage == ZERO && t < 5000; t += 100)
+        advance_time(100, false);
+    assert(player.lost == 1 && level.budget == 1280 && ordinary(level.stage));
     assert(!strcmp(notice(), floor_name(level.stage)));
+    finish_rift();
     // The thought is cosmetic: the next one differs from it.
     player.lost = 2;
     fracture();
@@ -904,6 +1052,9 @@ int main(void) {
     advance_time(1, true);
     assert(light_loss() == 2 && strstr(notice(), "badge"));
     pursue();
+    // Caught: red lines first, and the floor only changes behind them.
+    assert(rift() == RIFT_GRAB && player.lost == 1);
+    finish_rift();
     assert(player.lost == 2);
     fracture();
     level.hunter = 0;
@@ -913,6 +1064,7 @@ int main(void) {
     assert(player.lost == 1);
     player.steps = level.budget - 1;
     act(BACK);
+    finish_rift();
     assert(player.lost == 2);
     check_map();
     level.hunter = 0;

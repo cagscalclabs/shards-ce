@@ -18,6 +18,11 @@ enum {
     // The Firewall: a short room facing the glitched door and its keypad.
     FIREWALL_DOOR = AT(15, 7),
     KEYPAD = AT(17, 7),
+    // Level !: the glitching doors at either end of the hallway.
+    RUN_START_DOOR = AT(0, 3),
+    RUN_END_DOOR = AT(0, 16),
+    // The intro's glance from the desk to the window, and back.
+    GLANCE = 9,
 };
 
 // Rolled from a floor's profile on entry. They shape the map, the light
@@ -65,6 +70,11 @@ bool taken(unsigned tile);
 // Endless floors: recentre the window on the player if needed. Objects that
 // fall outside it are placed again elsewhere in view. True if it moved.
 bool recentre(void);
+// Level !'s hallway furniture, drawn from level.world.
+enum { RUN_PROPS = 8, RUN_WAKE_STEPS = 8 }; // Eight half-tile strides: four tiles.
+unsigned run_props(const uint16_t **out);
+bool run_prop(unsigned tile);
+void desk_view(void);
 // Mark the window's outer ring as fog on endless floors.
 void fog_edges(void);
 extern uint16_t queue[CELLS];

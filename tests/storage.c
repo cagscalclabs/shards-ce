@@ -13,7 +13,7 @@ static size_t len[3], offset;
 static bool truncate_write, corrupt_write;
 
 static int slot(const char *name) {
-    return !strcmp(name, "ShrdA10") ? 1 : !strcmp(name, "ShrdB10") ? 2 : 0;
+    return !strcmp(name, "ShrdA11") ? 1 : !strcmp(name, "ShrdB11") ? 2 : 0;
 }
 uint8_t ti_Open(const char *name, const char *mode) {
     int id = slot(name);
@@ -175,6 +175,25 @@ void storage_tests(void) {
     assert(level.stage == RUN && save_game());
     new_game(4);
     assert(load_game() && level.stage == RUN && player.pos == p);
+    // The hallway furniture comes back where it stood.
+    uint16_t props[RUN_PROPS];
+    const uint16_t *now;
+    assert(run_props(&now) == RUN_PROPS);
+    memcpy(props, now, sizeof props);
+    assert(save_game());
+    new_game(5);
+    assert(load_game() && run_props(&now) == RUN_PROPS && !memcmp(props, now, sizeof props) && solid_spot(props[0]));
+    // An unlocked Firewall door stays unlocked; it cannot be unlocked elsewhere.
+    new_game(93);
+    enter(FIREWALL);
+    firewall.unlocked = 1;
+    assert(save_game());
+    new_game(94);
+    assert(load_game() && level.stage == FIREWALL && firewall.unlocked);
+    enter(END);
+    firewall.unlocked = 1;
+    assert(!save_game() || !load_game());
+    firewall.unlocked = 0;
     new_game(91);
     begin_sighting();
     advance_time(1900, false);
