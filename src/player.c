@@ -167,8 +167,9 @@ bool stride_on(bool reverse, unsigned units) {
     }
     unsigned front = player.pos;
     if (front == level.hunter) {
+        // Walking into it is the same as being caught.
         stride = 0;
-        fracture();
+        begin_rift(RIFT_GRAB);
         return true;
     }
     footstep();

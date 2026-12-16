@@ -1056,11 +1056,29 @@ int main(void) {
     assert(rift() == RIFT_GRAB && player.lost == 1);
     finish_rift();
     assert(player.lost == 2);
+    // Walking into it is no different from being caught.
+    level.progress = DONE;
+    level.offset_x = level.offset_y = 0;
+    static const int behind[4] = {SIZE, -1, -SIZE, 1};
+    unsigned back = 0;
+    for (unsigned f = 0; f < 4 && !back; ++f) {
+        unsigned t = player.pos + behind[f];
+        if (!level.map[t]) {
+            player.facing = f * 8;
+            back = t;
+        }
+    }
+    assert(back);
+    level.hunter = back;
+    for (unsigned i = 0; i < 8 && !rifting(); ++i) act(BACK);
+    assert(rift() == RIFT_GRAB && player.lost == 2);
+    finish_rift();
+    assert(player.lost == 3);
     fracture();
-    level.hunter = 0;
-    collect();
-    level.hunter = 0;
-    collect();
+    for (unsigned i = 0; i < 3; ++i) {
+        level.hunter = 0;
+        collect();
+    }
     assert(player.lost == 1);
     player.steps = level.budget - 1;
     act(BACK);
