@@ -7,26 +7,45 @@
 struct Archive archive;
 struct Journey journey;
 
-static const char *const clues[CLUES] = {"The key has four letters.",
-                                         "Each letter shifts by its key letter.",
-                                         "After Z come the digits 0 to 9.",
-                                         "Spaces do not use up the key.",
-                                         "The message begins with CODE.",
-                                         NULL,
-                                         "A in the key means no shift.",
-                                         "Subtract the key to read it.",
-                                         "The method dates from 1553.",
-                                         "The key repeats from its start.",
-                                         "The key has five letters.",
-                                         "Every letter shifts the same amount.",
-                                         "Digits are never shifted.",
-                                         "Spaces use up a key letter.",
-                                         "The message begins with EXIT.",
-                                         NULL,
-                                         "A in the key shifts by one.",
-                                         "Add the key again to read it.",
-                                         "Caesar used this very cipher.",
-                                         "The key runs backward on each pass."};
+// Nine plain statements about the cipher, then eight about the way
+// through, told slant. Every true one's false twin sits CLUE_PAIRS places later.
+static const char *const clues[CLUES] = {
+    "The key has four letters.",
+    "Each letter shifts by its key letter.",
+    "After Z come the digits 0 to 9.",
+    "Spaces do not use up the key.",
+    "The message begins with CODE.",
+    NULL,
+    "A in the key means no shift.",
+    "Subtract the key to read it.",
+    "The key repeats from its start.",
+    "To walk or not to walk on zero, that is the question.",
+    "Sanity comes and goes in shards, the truth they awards.",
+    "When touched by another, yourself moves farther.",
+    "Regain shards to return to zero.",
+    "Exit where you started, or exit after running.",
+    "Lose seven and run; lose eight and be none.",
+    "Every floor keeps count; walk past it and it breaks.",
+    "The Library weighs each truth, and sometimes takes its fee in you.",
+    // The false twins.
+    "The key has five letters.",
+    "Every letter shifts the same amount.",
+    "Digits are never shifted.",
+    "Spaces use up a key letter.",
+    "The message begins with EXIT.",
+    NULL,
+    "A in the key shifts by one.",
+    "Add the key again to read it.",
+    "The key runs backward on each pass.",
+    "On zero, only those who walk will ever leave.",
+    "The fewer shards you hold, the truer what you're told.",
+    "When touched by another, a lost piece you recover.",
+    "Regain shards to fall deeper below.",
+    "Never exit where you started; only the Void lets you out.",
+    "Lose seven and rest; lose eight and be blessed.",
+    "Walk on forever; no floor keeps count.",
+    "The Library judges for free, and never takes a thing.",
+};
 
 bool truthful(uint8_t id) { return id < CLUE_PAIRS; }
 
@@ -157,10 +176,10 @@ static void query(void) {
 
 // The patient path out of Level 0 recovers nothing on the floors, so the
 // terminal says enough to begin: what kind of puzzle, the first word, the
-// key's shape, the alphabet and a date to look up. Each lands in the journal
+// key's shape and the alphabet. Each lands in the journal
 // as a clue already judged true. Subtracting the key and the handling of
 // spaces are left to work out.
-const uint8_t release_clues[RELEASE_CLUES] = {4, 0, 9, 2, 8};
+const uint8_t release_clues[RELEASE_CLUES] = {4, 0, 8, 2};
 
 static void release(void) {
     for (unsigned k = 0; k < RELEASE_CLUES; k++) {
@@ -193,12 +212,18 @@ bool library_action(enum Action key) {
     if (archive.page == CLOSED) {
         // ENTER returns to the Library once this floor's clue is in hand.
         if (key != USE || !ordinary(level.stage) || archive.trace || level.progress != DONE || !archive.count ||
-            rifting())
+            rifting() || forest())
             return false;
         archive.topic = VERIFY;
         archive.index = archive.count - 1;
         visit();
     } else if (archive.page == READING) {
+        // The last page read, the wood lets you go.
+        if ((key == USE || key == BACK) && forest() && level.progress == DONE && !rifting()) {
+            archive.page = CLOSED;
+            begin_rift(RIFT_PASSAGE);
+            return true;
+        }
         // Mid-rift the floor is already going: the page only closes.
         if (key == USE && (!ordinary(level.stage) || archive.trace || rifting()))
             archive.page = CLOSED;

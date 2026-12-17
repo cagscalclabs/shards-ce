@@ -103,6 +103,8 @@ bool task_choose(unsigned task) {
 // On endless floors the task's objects can fall out of view. A finished
 // task's objects are simply gone. An unfinished one starts over elsewhere.
 void task_relocate(bool scattered) {
+    // The wood's pages keep their places in the world.
+    if (level.task == FOREST_TASK) return;
     // A task that could not be placed last time tries again.
     if (!scattered && (level.progress == DONE || family() == BLACKOUT || level.spot[0])) return;
     if (level.progress == DONE) {
@@ -154,6 +156,7 @@ const char *task_hint(void) {
         "Knock where the red lamp can't see.",
         "Circle the lone door, then knock.",
     };
+    if (level.task == FOREST_TASK) return active() ? "Eight pages, somewhere in the trees." : "";
     return active() ? hints[level.task] : "";
 }
 
@@ -165,6 +168,36 @@ static void succeed(void) {
         say("Something printed elsewhere.");
     } else
         read_trace();
+}
+
+unsigned pages_taken(void) {
+    unsigned n = 0;
+    for (unsigned i = 0; i < FOREST_PAGES; i++)
+        n += (level.progress >> i) & 1;
+    return n;
+}
+
+bool take_page(unsigned tile) {
+    if (!active() || level.task != FOREST_TASK || !tile) return false;
+    static const char *const scrawl[FOREST_PAGES] = {
+        "Page 1 of 8. The trees were here first.",
+        "Page 2 of 8. Don't count the trunks.",
+        "Page 3 of 8. It is taller every time.",
+        "Page 4 of 8. Keep it where you can see it.",
+        "Page 5 of 8. The pages tell it where I am.",
+        "Page 6 of 8. Nobody planted this wood.",
+        "Page 7 of 8. I wrote these to remember.",
+        "Page 8 of 8. Now it knows the way out too.",
+    };
+    for (unsigned i = 0; i < FOREST_PAGES; i++) {
+        if (forest_page(i) != tile) continue;
+        unsigned n = pages_taken();
+        level.progress |= 1u << i;
+        say(scrawl[n]);
+        if (level.progress == DONE) succeed();
+        return true;
+    }
+    return false;
 }
 
 static int switch_at(void) {

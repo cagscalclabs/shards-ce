@@ -140,6 +140,8 @@ bool stride_on(bool reverse, unsigned units) {
     uint8_t stage = level.stage;
     task_step(reverse);
     if (level.stage != stage || archive.page != CLOSED) return true;
+    unsigned from = player.pos;
+    int8_t from_x = level.offset_x, from_y = level.offset_y;
     if (!move_player(reverse, units)) return false;
     task_moved(units);
     if (level.stage != stage) {
@@ -167,7 +169,10 @@ bool stride_on(bool reverse, unsigned units) {
     }
     unsigned front = player.pos;
     if (front == level.hunter) {
-        // Walking into it is the same as being caught.
+        // Walking into it is the same as being caught. Stop short of it.
+        player.pos = from;
+        level.offset_x = from_x;
+        level.offset_y = from_y;
         stride = 0;
         begin_rift(RIFT_GRAB);
         return true;
@@ -187,6 +192,7 @@ bool stride_on(bool reverse, unsigned units) {
         break;
     }
     if (front == archive.trace) read_trace();
+    if (forest()) take_page(front);
     recentre();
     stride += units;
     if (stride < 64) return true;

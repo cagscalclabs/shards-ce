@@ -42,7 +42,7 @@ enum Material material_for(unsigned stage) {
     static const enum Material materials[] = {
         OFFICE,       PAPER, IVY,  PIPE,  TILE,   PIPE, BLOCK, TILE,   VENT,  BLOCK,
         OFFICE,       PIPE,  TILE, PLANK, SIGNAL, IVY,  PAPER, SIGNAL, ALARM, [LIBRARY] = BOOKS,
-        [END] = PLANK, [FIREWALL] = SIGNAL};
+        [END] = PLANK, [FIREWALL] = SIGNAL, [FOREST_LOOK] = BARK};
     return materials[stage];
 }
 
@@ -50,6 +50,19 @@ enum Material material_for(unsigned stage) {
 static unsigned sample(enum Material m, unsigned x, unsigned y) {
     unsigned u = x & 7, v = y & 7;
     unsigned grain = (x * 37 + y * 17 + x * y * 7) & 31;
+    if (m == BARK) {
+        // One trunk to a tile, flaring at the roots, with darkness either
+        // side and needles hanging across the top.
+        if (y < 5 + (grain & 3)) return grain < 9 ? 2 : grain < 13 ? 1 : 0;
+        unsigned left = y >= 27 ? 31 - y + 6 : 10, right = 31 - left;
+        if (x < left || x > right) return 0;
+        if (x == left) return 2;
+        if (x == right) return 1;
+        if (((x + (y >> 2) + (x >> 2)) & 3) == 0) return 1;
+        if (x == left + 2 && (y & 4)) return 5;
+        if (y >= 14 && y <= 16 && x >= 15 && x <= 17) return 2;
+        return grain < 6 ? 3 : 4;
+    }
     if (y == 0 || y >= 30) return 0;
     if (y == 1 || y == 29) return 2;
     if (y == 28) return 5;
@@ -114,6 +127,8 @@ static unsigned sample(enum Material m, unsigned x, unsigned y) {
         if (y == 9 || y == 19) return 7;
         if (((x + y / 3 * 7) & 15) < 4) return 2;
         return (y & 1) ? 3 : 4;
+    case BARK: // Handled above.
+        break;
     case ALARM:
         if (y >= 12 && y <= 18) return ((x + (y < 15 ? 15 - y : y - 15)) & 7) < 4 ? 7 : 0;
         if (!x || y == 6 || y == 23) return 1;

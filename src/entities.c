@@ -2,13 +2,17 @@
 #include "events.h"
 #include "camera.h"
 #include "entities.h"
+#include "tasks.h"
 
 enum Threat threat(void) { return level.stage == RUN ? SHADOW : level.threat; }
 
 unsigned pursuit_interval(void) {
     static const unsigned base[] = {1800, 1350, 950, 1040};
     if (level.stage == RUN) return 310 + 12 * (7 - player.lost);
-    return base[threat()] * (12 - player.lost) / 12;
+    unsigned interval = base[threat()] * (12 - player.lost) / 12;
+    // In the wood, every page taken brings it on faster.
+    if (forest()) interval = interval * (12 - pages_taken()) / 12;
+    return interval;
 }
 
 bool can_see_hunter(void) { return visible(level.hunter); }
@@ -69,12 +73,15 @@ void pursue(void) {
             unsigned n = p + delta[d];
             if (seen[n]) continue;
             if (n == level.hunter) {
+                // Caught: it stops a step away, so you see what found you.
+                if (p == player.pos) {
+                    begin_rift(RIFT_GRAB);
+                    return;
+                }
                 glide_from = n;
                 glide_to = p;
                 glide_ms = 0;
                 level.hunter = p;
-                // Caught: the floor goes red and tears away.
-                if (p == player.pos) begin_rift(RIFT_GRAB);
                 return;
             }
             seen[n] = 1;

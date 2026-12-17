@@ -13,7 +13,7 @@ static size_t len[3], offset;
 static bool truncate_write, corrupt_write;
 
 static int slot(const char *name) {
-    return !strcmp(name, "ShrdA11") ? 1 : !strcmp(name, "ShrdB11") ? 2 : 0;
+    return !strcmp(name, "ShrdA12") ? 1 : !strcmp(name, "ShrdB12") ? 2 : 0;
 }
 uint8_t ti_Open(const char *name, const char *mode) {
     int id = slot(name);
@@ -138,6 +138,25 @@ static void endless_saves(void) {
     assert(!save_game());
     level.map[0] = FOG;
     level.style = 200;
+    assert(!save_game());
+    erase_game();
+    // The wood keeps its world, its pages and its watcher.
+    for (unsigned seed = 3000; !forest(); seed++) {
+        new_game(seed);
+        player.lost = 2;
+        enter(FIRST + seed % 16);
+    }
+    level.progress = 5;
+    struct Level wood = level;
+    checkpoint();
+    assert(forest() && !memcmp(&wood, &level, sizeof level));
+    level.task = 3;
+    assert(!save_game());
+    level.task = FOREST_TASK;
+    level.threat = 0;
+    assert(!save_game());
+    level.threat = 1;
+    level.layout = MODULES;
     assert(!save_game());
     erase_game();
 }

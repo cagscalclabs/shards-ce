@@ -27,7 +27,7 @@ enum {
 
 // Rolled from a floor's profile on entry. They shape the map, the light
 // and the occupant, so a floor is recognizable but never quite the same.
-enum Layout { MODULES, MAZE, HALL, CAVE, ATRIUM, WARREN, LAYOUTS };
+enum Layout { MODULES, MAZE, HALL, CAVE, ATRIUM, WARREN, LAYOUTS, FOREST = LAYOUTS };
 enum Light { LIT, DIM, GLOOM, FLICKER = 4 };
 enum { SPOTS = 4 };
 // Endless floors keep the map as a 32 x 32 window onto a world generated
@@ -75,6 +75,12 @@ enum { RUN_PROPS = 8, RUN_WAKE_STEPS = 8 }; // Eight half-tile strides: four til
 unsigned run_props(const uint16_t **out);
 bool run_prop(unsigned tile);
 void desk_view(void);
+// A bounded wood of FOREST_SIZE tiles a side, seen through the endless
+// window. Eight pages lie in it, one in each region around the middle.
+enum { FOREST_SIZE = 128, FOREST_PAGES = 8, FOREST_BUDGET = 4096 };
+static inline bool forest(void) { return ordinary(level.stage) && level.layout == FOREST; }
+// Window tile of a page not yet taken, or zero when out of view.
+unsigned forest_page(unsigned i);
 // Mark the window's outer ring as fog on endless floors.
 void fog_edges(void);
 extern uint16_t queue[CELLS];

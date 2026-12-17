@@ -4,7 +4,7 @@
 
 NAME = SHARDS
 ICON = art/shards-icon.png
-DESCRIPTION = "Shards 0.9.0 beta"
+DESCRIPTION = "Shards 1.0"
 COMPRESSED = YES
 ARCHIVED = YES
 APPLICATION = NO
@@ -23,7 +23,7 @@ GFXDIR = art
 SPRITE_NAMES = brewer clock desk door listener listener1 listener2 mimic mimic1 mimic2 \
                observer observer1 observer2 shadow shadow1 shadow2 shard trace \
                keypad mirror switch_red switch_gold switch_green phone \
-               cabinet chair
+               cabinet chair page lamplighter
 SPRITE_INPUTS = $(addprefix art/sprites/,$(addsuffix .png,$(SPRITE_NAMES)))
 SPRITE_BASES = $(addprefix obj/gfx/,$(SPRITE_NAMES))
 SPRITE_FILES = $(addsuffix .c,$(SPRITE_BASES)) $(addsuffix .h,$(SPRITE_BASES)) obj/gfx/sprites.h

@@ -146,6 +146,7 @@ static void firewall_room(void) {
 }
 
 const char *floor_name(unsigned stage) {
+    if (stage == level.stage && forest()) return "Dark Forest";
     static const char *const names[] = {"Overgrowth",  "Pump Room",   "Still Water", "Service Tunnels",
                                         "The Atrium",  "Cold Storage", "Power Plant", "The Quarry",
                                         "Night Shift", "Boiler Room", "Pool Rooms",  "Old Timber",
@@ -528,6 +529,58 @@ static void hall_cell(int cx, int cy) {
     }
 }
 
+// The wood: scattered trunks, thicker in some stretches than others, with
+// a clearing at the middle and around each page. Past its edge the trees
+// close up completely.
+static int16_t page_x[FOREST_PAGES], page_y[FOREST_PAGES];
+static uint32_t pages_built;
+static void forest_pages(void) {
+    if (pages_built == level.world) return;
+    pages_built = level.world;
+    // One page in each of the eight regions around the middle.
+    enum { REGION = FOREST_SIZE / 3 };
+    for (unsigned i = 0, r = 0; i < FOREST_PAGES; i++, r++) {
+        if (r == 4) ++r;
+        seed_cell(-1000 - (int)i, -1000);
+        page_x[i] = (int16_t)((r % 3) * REGION + 6 + cell_roll(REGION - 12));
+        page_y[i] = (int16_t)((r / 3) * REGION + 6 + cell_roll(REGION - 12));
+    }
+}
+
+static uint8_t forest_tile(int wx, int wy) {
+    if (wx < 0 || wy < 0 || wx >= FOREST_SIZE || wy >= FOREST_SIZE) return 1;
+    int cx = wx - FOREST_SIZE / 2, cy = wy - FOREST_SIZE / 2;
+    if (cx >= -2 && cx <= 2 && cy >= -2 && cy <= 2) return 0;
+    for (unsigned i = 0; i < FOREST_PAGES; i++) {
+        int dx = wx - page_x[i], dy = wy - page_y[i];
+        if (dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) return 0;
+    }
+    seed_cell(wx >> 3, (wy >> 3) + 1000);
+    uint8_t thick = 10 + cell_roll(22);
+    seed_cell(wx, wy);
+    return cell_roll(100) < thick;
+}
+
+#ifdef HOST_TEST
+// The tests walk the whole wood.
+uint8_t forest_at(int wx, int wy) {
+    forest_pages();
+    return forest_tile(wx, wy);
+}
+void forest_page_at(unsigned i, int *x, int *y) {
+    forest_pages();
+    *x = page_x[i];
+    *y = page_y[i];
+}
+#endif
+
+unsigned forest_page(unsigned i) {
+    if (!forest() || (level.progress >> i) & 1) return 0;
+    forest_pages();
+    int x = page_x[i] - level.origin_x, y = page_y[i] - level.origin_y;
+    return x < 1 || x >= SIZE - 1 || y < 1 || y >= SIZE - 1 ? 0 : AT(x, y);
+}
+
 static void cells(int period, void (*cell)(int, int)) {
     for (int cy = floor_div(paint_y0, period); cy <= floor_div(paint_y1 - 1, period); cy++)
         for (int cx = floor_div(paint_x0, period); cx <= floor_div(paint_x1 - 1, period); cx++)
@@ -540,7 +593,12 @@ static void paint(int x0, int y0, int x1, int y1) {
     paint_y0 = level.origin_y + y0;
     paint_x1 = level.origin_x + x1;
     paint_y1 = level.origin_y + y1;
-    if (level.layout == MODULES) {
+    if (level.layout == FOREST) {
+        forest_pages();
+        for (int wy = paint_y0; wy < paint_y1; wy++)
+            for (int wx = paint_x0; wx < paint_x1; wx++)
+                put(wx, wy, forest_tile(wx, wy));
+    } else if (level.layout == MODULES) {
         cells(6, module_cell);
     } else if (level.layout == HALL) {
         cells(8, hall_cell);
@@ -582,7 +640,8 @@ static void endless_floor(void) {
     level.endless = 1;
     for (;;) {
         level.world = (uint32_t)random_byte() << 24 | (uint32_t)random_byte() << 16 | random_byte() << 8 | random_byte();
-        level.origin_x = level.origin_y = 0;
+        // The wood is entered at its middle.
+        level.origin_x = level.origin_y = level.layout == FOREST ? FOREST_SIZE / 2 - SIZE / 2 : 0;
         paint(0, 0, SIZE, SIZE);
         fog_edges();
         for (unsigned r = 0; r < SIZE / 2 - MARGIN; r++)
@@ -658,7 +717,25 @@ bool recentre(void) {
     return true;
 }
 
+// Now and then a fracture lands somewhere no record mentions.
+static void forest_floor(void) {
+    level.layout = FOREST;
+    level.light = GLOOM;
+    level.threat = 1; // OBSERVER
+    level.budget = FOREST_BUDGET;
+    endless_floor();
+    level.hunter = far_tile(12, NULL);
+    for (unsigned i = 0; i < player.lost; ++i)
+        level.shards[i] = far_tile(6, NULL);
+    level.task = FOREST_TASK;
+    level.progress = 0;
+}
+
 static void ordinary_floor(void) {
+    if (player.lost && roll(16) == 0) {
+        forest_floor();
+        return;
+    }
     const struct Profile *p = &profiles[level.stage - FIRST];
     level.layout = weighted(p->layouts, LAYOUTS);
     level.light = p->light;

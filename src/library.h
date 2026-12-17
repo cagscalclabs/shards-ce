@@ -1,9 +1,10 @@
 #pragma once
 #include "player.h"
 
-// Ten pairs of statements about the final cipher. The first ten are true,
-// each one's opposite sits ten places later.
-enum { LOOKUP_COST = 12, VERIFY_COST = 30, CLUES = 20, CLUE_PAIRS = CLUES / 2 };
+// Seventeen pairs of statements: nine about the final cipher, eight about
+// how the floors work. The first seventeen are true; each one's opposite
+// sits seventeen places later.
+enum { LOOKUP_COST = 12, VERIFY_COST = 30, CLUE_PAIRS = 17, CLUES = 2 * CLUE_PAIRS };
 enum Page { CLOSED, READING, CATALOG, RESPONSE, RELEASE, CIPHER };
 enum Topic { FLOORS, ENTITIES, VERIFY, LEAVE };
 struct Archive {
@@ -24,7 +25,7 @@ extern struct Journey journey;
 void suspend_floor(void);
 void read_trace(void);
 // What the stand-still path's terminal tells you, as clue numbers.
-enum { RELEASE_CLUES = 5 };
+enum { RELEASE_CLUES = 4 };
 extern const uint8_t release_clues[RELEASE_CLUES];
 bool library_action(enum Action key);
 bool truthful(uint8_t id);

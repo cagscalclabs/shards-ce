@@ -21,7 +21,8 @@ static const struct Theme themes[] = {
     {128, 119, 168},       {163, 146, 132}, {73, 110, 154},        {199, 78, 58},
     {68, 158, 169},        {171, 115, 69},  {183, 95, 193},        {58, 120, 129},
     {205, 160, 107},       {169, 175, 198}, [RUN] = {240, 38, 34}, [LIBRARY] = {187, 124, 78},
-    [END] = {89, 138, 145}, [FIREWALL] = {120, 128, 168}};
+    [END] = {89, 138, 145}, [FIREWALL] = {120, 128, 168},
+    [FOREST_LOOK] = {84, 112, 92}};
 enum { LAMP = DARK + 1, HAZE };
 enum { INK = PALETTE_SIZE, SLATE, GREEN, TEAL, ROSE, RUST, INDIGO, CREAM, CAPTION, EMBER, LAST_EMBER = EMBER + 3 };
 static uint16_t colors[LAST_EMBER + 1] = {[WHITE] = 0x7fff, 0x37ff, 0x7d08,         0x7f40, 0x4165,
@@ -98,8 +99,10 @@ static void base_colors(const struct Theme *t, unsigned loss) {
         colors[i] = gfx_RGBTo1555(t->r * k / 16, t->g * k / 16, t->b * k / 16);
     }
     colors[LAMP] = loss >= 3 ? 0x51e5 : loss ? 0x57bc : 0x7ffa;
+    // Night over the wood: the sky is barely there.
+    unsigned night = forest() ? 3 : 1;
     for (unsigned i = 0; i < 6; ++i) {
-        unsigned k = (6 - i) * (6 - loss);
+        unsigned k = (6 - i) * (6 - loss) / night;
         colors[HAZE + 2 * i] = gfx_RGBTo1555(t->r * k / 48, t->g * k / 48, t->b * k / 48);
         colors[HAZE + 2 * i + 1] = gfx_RGBTo1555(t->r * k / 96, t->g * k / 96, t->b * k / 96);
     }
@@ -160,6 +163,7 @@ static void palette(unsigned loss) {
     }
     unsigned id = distorted() ? ZERO : level.stage;
     if (id == WON) id = INTRO;
+    if (forest()) id = FOREST_LOOK;
     if (!materials(id, loss)) return;
     base_colors(&themes[id], loss);
     gfx_SetPalette(colors, sizeof colors, 0);
@@ -193,6 +197,45 @@ static void center(const char *text, int y) {
     gfx_PrintStringXY(text, (320 - (int)gfx_GetStringWidth(text)) / 2, y);
 }
 
+// Longer clues break once, at the space that makes the two lines most
+// even while both fit. Prints from y down, centred in [x, x + width) if
+// asked, and returns the number of lines used.
+enum { LINE = 11 };
+static unsigned break_at(const char *text, int width) {
+    static char head[80];
+    unsigned n = strlen(text), cut = 0;
+    int whole = gfx_GetStringWidth(text), best = whole;
+    if (whole <= width || n >= sizeof head) return 0;
+    for (unsigned i = 1; i < n; i++) {
+        if (text[i] != ' ') continue;
+        memcpy(head, text, i);
+        head[i] = 0;
+        int left = gfx_GetStringWidth(head), right = gfx_GetStringWidth(text + i + 1);
+        if (left > width) break;
+        int gap = left > right ? left - right : right - left;
+        if (right <= width && gap < best) {
+            best = gap;
+            cut = i;
+        }
+    }
+    return cut;
+}
+static unsigned wrapped(const char *text, int x, int y, int width, bool centred) {
+    unsigned cut = break_at(text, width);
+    char head[80];
+    const char *lines[2] = {text, text + cut + 1};
+    if (cut) {
+        memcpy(head, text, cut);
+        head[cut] = 0;
+        lines[0] = head;
+    }
+    for (unsigned i = 0; i <= (cut != 0); i++) {
+        int w = gfx_GetStringWidth(lines[i]);
+        gfx_PrintStringXY(lines[i], centred ? x + (width - w) / 2 : x, y + LINE * (int)i);
+    }
+    return 1 + (cut != 0);
+}
+
 // Original eight-pixel silhouettes. Transparent cells leave scenery intact.
 static const char *const art[][8] = {
     {"......w.", "....wct.", "...wct..", "..cctw..", ".ttwt...", "..wn....", ".ct.....", ".c......"},
@@ -212,7 +255,9 @@ static const char *const art[][8] = {
     {"........", "...ss...", "...vv...", "...ss...", "...ss...", "...ss...", "...ss...", "..ssss.."},
     {"........", "........", ".kkkkkk.", ".k.rr.k.", "..kkkk..", "...ss...", "...ss...", "..bbbb.."},
     {"..kkkk..", "..kmmk..", "..kssk..", "..kmmk..", "..kssk..", "..kmmk..", "..kssk..", "..kkkk.."},
-    {"..kkkk..", "..knnk..", "...mm...", ".kkkkkk.", "...mm...", "...mm...", ".kkkkkk.", ".k....k."}};
+    {"..kkkk..", "..knnk..", "...mm...", ".kkkkkk.", "...mm...", "...mm...", ".kkkkkk.", ".k....k."},
+    {"........", "..www...", "..wkww..", "..wwww..", "..wkkw..", "..wwww..", "........", "........"},
+    {"dwwwwwwd", "dddddddd", "...kk...", "..skks..", ".s.kk.s.", "s..kk..s", "k..kk..k", "..k..k.."}};
 // convimg stores two pixels per byte. Palette slot zero is transparent.
 #define FRAME(name)                                                                                     \
     _Static_assert(name##_width == 16 && name##_height == 16 && name##_size == 128,                     \
@@ -243,12 +288,15 @@ FRAME(switch_green);
 FRAME(phone);
 FRAME(cabinet);
 FRAME(chair);
+FRAME(page);
+FRAME(lamplighter);
 #undef FRAME
 static const uint8_t *const detailed[] = {
     shard_data,     shadow_data,    brewer_data,    desk_data,      door_data,    clock_data,
     trace_data,     observer_data,  listener_data,  mimic_data,     shadow1_data, shadow2_data,
     observer1_data, observer2_data, listener1_data, listener2_data, mimic1_data,  mimic2_data,
-    keypad_data,    mirror_data,    switch_red_data, switch_gold_data, switch_green_data, phone_data, cabinet_data, chair_data};
+    keypad_data,    mirror_data,    switch_red_data, switch_gold_data, switch_green_data, phone_data, cabinet_data, chair_data,
+    page_data, lamplighter_data};
 // Kinds past the enemies sit after the eight alternate enemy poses.
 _Static_assert(sizeof detailed / sizeof *detailed == SPRITE_KINDS + 8, "one frame per sprite kind");
 static const uint8_t sprite_ink[16] = {0,   WHITE, CYAN,  RED,  GOLD, BROWN, GRAY,   DARK,
@@ -341,7 +389,7 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     if (z <= 0 || side > z + 64 || side < -z - 64) return;
     int h = 12800 / z, mid = 160 + 200 * side / z;
     if (mid < -128 || mid >= 448) return;
-    bool small = kind == S_SHARD || kind == S_TRACE || kind == S_MIMIC || kind == S_KEYPAD ||
+    bool small = kind == S_SHARD || kind == S_TRACE || kind == S_MIMIC || kind == S_KEYPAD || kind == S_PAGE ||
                  (kind >= S_SWITCH_RED && kind <= S_PHONE);
     // Furniture stands on the floor at half the wall's height.
     bool prop = kind == S_DESK || kind == S_CABINET || kind == S_CHAIR;
@@ -354,7 +402,7 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     // Retain the tiny silhouettes when a full sprite would lose its details.
     bool near = px >= 512;
     unsigned frame = kind >= S_KEYPAD ? kind + 8 : kind;
-    if (near && tile == level.hunter && level.stage != RUN) {
+    if (near && tile == level.hunter && level.stage != RUN && kind != S_LAMPLIGHTER) {
         pose = motion();
         if (pose) frame = 9 + 2 * threat() + pose;
     }
@@ -372,7 +420,9 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     // Decoding costs about 100k cycles a sprite on the eZ80, so keep the
     // last few decoded sprites, with each row's runs of equal colour, and
     // redo the work only when the picture itself changes.
-    unsigned key = 1 + frame + 32 * near + 64 * kind;
+    // The Lamplighter's tube goes out whenever the wood's light stutters.
+    bool unlit = kind == S_LAMPLIGHTER && stuttering();
+    unsigned key = 1 + frame + 32 * near + 64 * kind + 4096 * unlit;
     static struct Decoded cache[3], scratch;
     static uint8_t victim;
     struct Decoded *d = &scratch;
@@ -383,6 +433,10 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
             d = &cache[victim];
             victim = victim == 2 ? 0 : victim + 1;
             decode(d, near ? detailed[frame] : NULL, art[kind], size);
+            if (unlit)
+                for (uint8_t r = 0; r < 4; r++)
+                    for (uint8_t c = 0; c < size; c++)
+                        d->img[r][c] = d->img[r][c] == WHITE ? GRAY : d->img[r][c] == GRAY ? DARK : d->img[r][c];
             d->key = key;
             find_runs(d, size);
         }
@@ -741,6 +795,8 @@ static void space(int fx, int fy) {
         if (i >= 3) box(0, 120 + edge[i + 1], 320, h, HAZE + 2 * i + 1);
     }
     memcpy(&gfx_vbuffer[144][0], ground, sizeof ground);
+    // Leaf litter has no grid.
+    if (forest()) return;
     gfx_SetColor(WALL + 5);
     seams(fx, -fy, level.offset_x);
     seams(fy, fx, level.offset_y);
@@ -834,7 +890,8 @@ static void fixtures(unsigned loss) {
 }
 
 static void details(unsigned loss) {
-    if (level.stage == VOID) return;
+    // No lamps in the Void, nor in the wood.
+    if (level.stage == VOID || forest()) return;
     fixtures(loss);
 }
 
@@ -896,18 +953,24 @@ static void cipher_page(void) {
         gfx_SetTextFGColor(GRAY);
         center("No clues recovered.", 130);
     }
-    for (unsigned row = 0; row < 7 && archive.index + row < archive.count; row++) {
-        uint8_t id = archive.log[archive.index + row];
-        int y = 96 + 16 * row;
+    // As many clues as fit, a long one taking two lines.
+    unsigned shown = 0;
+    for (int y = 94; archive.index + shown < archive.count; shown++) {
+        uint8_t id = archive.log[archive.index + shown];
+        const char *text = trace_text(id);
+        int height = break_at(text, 258) ? 2 * LINE + 5 : 16;
+        if (y + height > 210) break;
         if (archive.verified[id]) {
             gfx_SetTextFGColor(truthful(id) ? GREEN : RED);
             gfx_PrintStringXY(truthful(id) ? "TRUE" : "FALSE", 8, y);
         }
         gfx_SetTextFGColor(WHITE);
-        gfx_PrintStringXY(trace_text(id), 56, y);
+        wrapped(text, 56, y, 258, false);
+        y += height;
     }
     gfx_SetTextFGColor(GOLD);
-    center(archive.count > 7 ? "UP/DOWN  Scroll      ENTER  Close" : "ENTER  Close", 215);
+    bool more = archive.index || archive.index + shown < archive.count;
+    center(more ? "UP/DOWN  Scroll      ENTER  Close" : "ENTER  Close", 215);
 }
 
 static void terminal(void) {
@@ -927,7 +990,6 @@ static void terminal(void) {
         center("The first word is CODE.", 76);
         center("The key has four letters. It repeats.", 94);
         center("After Z come the digits 0 to 9.", 112);
-        center("The method dates from 1553.", 130);
         gfx_SetTextFGColor(GRAY);
         center("Recorded with your clues.", 160);
         gfx_SetTextFGColor(GOLD);
@@ -935,15 +997,15 @@ static void terminal(void) {
     } else if (archive.page == READING) {
         center("A memory surfaces.", 65);
         gfx_SetTextFGColor(WHITE);
-        center(entry_name(), 108);
-        center(!ordinary(level.stage) || archive.trace || rifting()
+        wrapped(entry_name(), 8, break_at(entry_name(), 304) ? 102 : 108, 304, true);
+        center(!ordinary(level.stage) || archive.trace || rifting() || forest()
                    ? "ENTER  Continue"
                    : "ENTER  Library     DOWN  Keep walking",
                200);
     } else {
         center(titles[archive.topic], 49);
         gfx_SetTextFGColor(WHITE);
-        center(entry_name(), 83);
+        wrapped(entry_name(), 8, break_at(entry_name(), 304) ? 77 : 83, 304, true);
         if (archive.page == RESPONSE) {
             gfx_SetTextFGColor(CYAN);
             center(entry_text(), 117);
@@ -1077,7 +1139,7 @@ void render(void) {
     unsigned phase = warp ? ripple() : 0;
     int rx = fx * 4096 + fy * 3236, ry = fy * 4096 - fx * 3236;
     scene_decals();
-    bool lost = level.stage == VOID;
+    bool lost = level.stage == VOID, wood = forest();
     unsigned void_ms = lost ? void_time() : 0, void_light = lost ? void_brightness() : 0;
     uint8_t tear = decal_count || lost ? clock() >> 12 : 0;
     for (int i = 0; i < 80; ++i, rx -= fy * 82, ry += fx * 82) {
@@ -1120,6 +1182,7 @@ void render(void) {
                 }
         } else {
             strip(p, 2 * h, (WALL + shade) * 0x010101u);
+            if (wood) continue;
             // Ceiling and skirting trim on distant walls, written in place.
             // Drawing these as separate fills cost about 160 calls per frame.
             p[0] = p[1] = p[2] = p[3] = WALL + 5;
@@ -1152,6 +1215,8 @@ void render(void) {
     } else {
         for (unsigned i = 0; i < player.lost; ++i)
             project(level.shards[i], S_SHARD);
+        for (unsigned i = 0; wood && i < FOREST_PAGES; i++)
+            if (forest_page(i)) project(forest_page(i), S_PAGE);
         if (archive.trace) project(archive.trace, S_TRACE);
         const uint16_t *props;
         for (unsigned i = 0, n = run_props(&props); i < n; i++) {
@@ -1169,7 +1234,7 @@ void render(void) {
             static const unsigned sprite[] = {S_SHADOW, S_OBSERVER, S_LISTENER, S_MIMIC};
             int gx, gy;
             glide_offset(&gx, &gy);
-            project_at(level.hunter, sprite[threat()], gx, gy);
+            project_at(level.hunter, wood ? S_LAMPLIGHTER : sprite[threat()], gx, gy);
         }
     }
     rift_lines(rift_cover());
@@ -1284,7 +1349,7 @@ void menu_draw(enum MenuPage page, unsigned choice, bool saved) {
             center(options[i], y);
         }
         gfx_SetTextFGColor(GRAY);
-        center("TI-84 Plus CE    /    0.9.0 beta", 222);
+        center("TI-84 Plus CE    /    1.0", 222);
     } else if (page == RESTART || page == WRITE_ERROR) {
         center(page == RESTART ? "Replace this run with a new game?"
                                : "Save failed. Game still in memory.",

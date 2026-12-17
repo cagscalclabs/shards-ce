@@ -5,12 +5,15 @@
 // Eight families of four variants; each variant has its own hint.
 enum Family { PULSE, MIRROR, STILL, SWITCHES, PHONE, CONSOLE, BLACKOUT, LONE_DOOR, FAMILIES };
 enum { VARIANTS = 4, TASKS = FAMILIES * VARIANTS, DONE = 255 };
+// The wood's own task: its pages, one progress bit each.
+enum { FOREST_TASK = TASKS };
 // Ceiling lamp looks: ordinary, no lamp at all, dark, pulsing, red marker.
 enum Lamp { LAMP_NORMAL, LAMP_NONE, LAMP_OFF, LAMP_PULSE, LAMP_RED };
 // Sprite kinds understood by the renderer.
 enum Sprite {
     S_SHARD, S_SHADOW, S_BREWER, S_DESK, S_DOOR, S_CLOCK, S_TRACE, S_OBSERVER, S_LISTENER, S_MIMIC,
-    S_KEYPAD, S_MIRROR, S_SWITCH_RED, S_SWITCH_GOLD, S_SWITCH_GREEN, S_PHONE, S_CABINET, S_CHAIR, SPRITE_KINDS
+    S_KEYPAD, S_MIRROR, S_SWITCH_RED, S_SWITCH_GOLD, S_SWITCH_GREEN, S_PHONE, S_CABINET, S_CHAIR,
+    S_PAGE, S_LAMPLIGHTER, SPRITE_KINDS
 };
 
 void task_setup(void);
@@ -29,6 +32,9 @@ void task_step(bool reverse);
 void task_moved(unsigned units);
 bool task_tick(unsigned ms, bool active);
 void task_reset_timers(void);
+// Walking onto a page in the wood takes it. True if one was there.
+bool take_page(unsigned tile);
+unsigned pages_taken(void);
 
 // What the renderer needs.
 enum Lamp lamp_state(unsigned tile);

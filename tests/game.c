@@ -350,7 +350,9 @@ static void task_tests(void) {
         for (unsigned seed = 400 + task; !placed; seed += 97) {
             new_game(seed);
             player.lost = 1;
-            enter(FIRST + task % 16);
+            do
+                enter(FIRST + task % 16);
+            while (forest());
             level.hunter = 0;
             placed = task_choose(task);
         }
@@ -364,17 +366,24 @@ static void task_tests(void) {
         assert(level.stage == LIBRARY && archive.origin == FIRST + task % 16);
     }
     // Every floor can host every family somewhere, and generation varies.
-    unsigned layouts = 0, threats = 0, tasks = 0;
+    unsigned layouts = 0, threats = 0, tasks = 0, woods = 0;
     for (unsigned seed = 1; seed <= 640; seed++) {
         new_game(seed);
         player.lost = 1 + seed % 7;
         enter(FIRST + seed % 16);
         check_map();
+        if (forest()) {
+            // Now and then, and only ever with its own task and watcher.
+            assert(level.task == FOREST_TASK && level.threat == OBSERVER && level.budget == FOREST_BUDGET);
+            ++woods;
+            continue;
+        }
         layouts |= 1u << level.layout;
         threats |= 1u << level.threat;
         tasks |= 1u << (level.task / VARIANTS);
     }
     assert(layouts == (1u << LAYOUTS) - 1 && threats == 15 && tasks == (1u << FAMILIES) - 1);
+    assert(woods >= 20 && woods <= 70);
 }
 
 // ------------------------------------------------------------ library
@@ -496,8 +505,8 @@ static void ending_tests(void) {
         assert(!strcmp(read, plain));
         decrypt(cipher, cipher_key(false), read);
         assert(strcmp(read, plain));
-        assert(strstr(trace_text(5), cipher_key(true)) && strstr(trace_text(15), cipher_key(false)));
-        assert(truthful(5) && !truthful(15));
+        assert(strstr(trace_text(5), cipher_key(true)) && strstr(trace_text(5 + CLUE_PAIRS), cipher_key(false)));
+        assert(truthful(5) && !truthful(5 + CLUE_PAIRS));
     }
 
     // The End: a terminal with the message and every clue, then a door.
@@ -756,7 +765,10 @@ static void endless_tests(void) {
         player.lost = seed % 10 == 0 ? 0 : 1 + seed % 7;
         unsigned stage = endless[seed % 7];
         if (stage == ZERO) player.lost = 0;
-        enter(stage);
+        // The wood is tested on its own.
+        do
+            enter(stage);
+        while (forest());
         assert(level.endless);
         layouts |= 1u << level.layout;
         assert(check_map() >= 300);
@@ -897,7 +909,8 @@ static void void_tests(void) {
 
 // Lamps tell what shares the floor: none stutter when it is empty, one in
 // four while the occupant waits, two in four while it hunts. Which ones
-// varies, and the room's light as a whole holds steady.
+// varies, and the room dims with them: one step while it waits, two while
+// it hunts.
 static unsigned dark_lamps(unsigned row) {
     unsigned n = 0;
     for (unsigned x = 4; x < 8; x++)
@@ -922,26 +935,184 @@ static void flicker_tests(void) {
         // A mimic out of range waits; a shadow always hunts.
         level.threat = waiting == 1 ? MIMIC : SHADOW;
         unsigned most = 0, seen = 0, loss = 99;
-        bool steady = true;
-        for (unsigned t = 0; t < 40000; t += 20) {
+        bool dims = true, dimmed = false;
+        for (unsigned t = 0; t < 90000; t += 20) {
             level.hunter = far;
             advance_time(20, false);
             level.hunter = far;
             assert(stirring() == waiting);
             unsigned n = dark_lamps(5);
             assert(n == 0 || n == waiting);
+            assert(stuttering() == (n != 0));
             most = n > most ? n : most;
             for (unsigned x = 4; x < 8; x++)
                 if (lamp_dark(AT(x, 5))) seen |= 1u << x;
             unsigned l = light_loss();
-            if (loss == 99) loss = l;
-            steady &= l == loss;
+            if (loss == 99 && !n) loss = l;
+            if (loss != 99) dims &= l == loss + (n ? waiting : 0);
+            dimmed |= n && l > loss;
         }
-        assert(most == waiting && steady);
+        assert(most == waiting && dims && dimmed);
         // Over time, every lamp in the row takes a turn.
         assert((seen & 0xF0) == 0xF0);
     }
     level.hunter = 0;
+}
+
+// Now and then a fracture lands in a wood with its own task and watcher.
+static void enter_wood(void) {
+    for (unsigned seed = 3000;; seed++) {
+        new_game(seed);
+        player.lost = 2;
+        enter(FIRST + seed % 16);
+        if (forest()) return;
+    }
+}
+
+// Slide the window toward a world tile until it is in view.
+static unsigned bring_into_view(int wx, int wy) {
+    for (unsigned guard = 0; guard < 40; guard++) {
+        int x = wx - level.origin_x, y = wy - level.origin_y;
+        if (x >= MARGIN && x < SIZE - MARGIN && y >= MARGIN && y < SIZE - MARGIN) return AT(x, y);
+        int dx = x < MARGIN ? -1 : x >= SIZE - MARGIN ? 1 : 0, dy = y < MARGIN ? -1 : y >= SIZE - MARGIN ? 1 : 0;
+        unsigned p = open_near_edge(dx, dy);
+        assert(p);
+        stand(p);
+        assert(recentre());
+        check_map();
+    }
+    assert(false);
+    return 0;
+}
+
+uint8_t forest_at(int wx, int wy);
+void forest_page_at(unsigned i, int *x, int *y);
+
+// Every page can be reached on foot from the middle of the wood.
+static void forest_paths(void) {
+    static uint8_t seen[FOREST_SIZE][FOREST_SIZE];
+    static uint16_t todo[FOREST_SIZE * FOREST_SIZE];
+    unsigned trees = 0;
+    for (unsigned world = 1; world <= 60; world++) {
+        level.world = world * 2654435761u;
+        memset(seen, 0, sizeof seen);
+        unsigned end = 0, open = 0;
+        todo[end++] = (FOREST_SIZE / 2) * FOREST_SIZE + FOREST_SIZE / 2;
+        seen[FOREST_SIZE / 2][FOREST_SIZE / 2] = 1;
+        for (unsigned head = 0; head < end; head++) {
+            int x = todo[head] % FOREST_SIZE, y = todo[head] / FOREST_SIZE;
+            for (unsigned d = 0; d < 4; d++) {
+                int nx = x + (d == 1) - (d == 3), ny = y + (d == 2) - (d == 0);
+                if (forest_at(nx, ny) || seen[ny][nx]) continue;
+                seen[ny][nx] = 1;
+                todo[end++] = ny * FOREST_SIZE + nx;
+            }
+        }
+        for (int y = 0; y < FOREST_SIZE; y++)
+            for (int x = 0; x < FOREST_SIZE; x++)
+                open += !forest_at(x, y);
+        trees += FOREST_SIZE * FOREST_SIZE - open;
+        // Nearly all the open ground joins up, pages included.
+        assert(end * 100 >= open * 95);
+        for (unsigned i = 0; i < FOREST_PAGES; i++) {
+            int x, y;
+            forest_page_at(i, &x, &y);
+            assert(seen[y][x]);
+        }
+        // The edge is closed.
+        assert(forest_at(-1, 5) && forest_at(5, FOREST_SIZE));
+    }
+    // Trees cover roughly a fifth of the ground.
+    unsigned share = trees * 100 / (60u * FOREST_SIZE * FOREST_SIZE);
+    assert(share >= 12 && share <= 30);
+}
+
+static void forest_tests(void) {
+    forest_paths();
+    enter_wood();
+    check_map();
+    assert(level.endless && level.light == GLOOM && threat() == OBSERVER && level.hunter);
+    assert(level.origin_x == FOREST_SIZE / 2 - SIZE / 2 && level.origin_y == level.origin_x);
+    assert(!strcmp(floor_name(level.stage), "Dark Forest") && strstr(task_hint(), "pages"));
+    // The middle is a clearing; no page starts in view.
+    for (unsigned i = 0; i < FOREST_PAGES; i++)
+        assert(!forest_page(i));
+    // Collect them all, each from its own region, faster pursuit each time.
+    unsigned interval = pursuit_interval();
+    for (unsigned n = 0; n < FOREST_PAGES; n++) {
+        // Find a page's world tile by sliding until one shows.
+        unsigned i = 0, tile = 0;
+        static const int8_t region[8][2] = {{0, 0}, {1, 0}, {2, 0}, {0, 1}, {2, 1}, {0, 2}, {1, 2}, {2, 2}};
+        for (i = 0; i < FOREST_PAGES && (level.progress >> i) & 1; i++)
+            ;
+        assert(i < FOREST_PAGES);
+        int rx = region[i][0] * (FOREST_SIZE / 3), ry = region[i][1] * (FOREST_SIZE / 3);
+        bring_into_view(rx + FOREST_SIZE / 6, ry + FOREST_SIZE / 6);
+        for (unsigned guard = 0; !(tile = forest_page(i)) && guard < 8; guard++) {
+            // The page lies somewhere in the region; sweep across it.
+            bring_into_view(rx + 6 + (guard & 1) * 24, ry + 6 + (guard >> 1 & 1) * 24);
+        }
+        assert(tile);
+        int px = (int)(tile % SIZE) + level.origin_x, py = (int)(tile / SIZE) + level.origin_y;
+        assert(px >= rx && px < rx + FOREST_SIZE / 3 && py >= ry && py < ry + FOREST_SIZE / 3);
+        tile = bring_into_view(px, py);
+        assert(forest_page(i) == tile && !level.map[tile]);
+        // Its clearing leaves room on every side.
+        for (unsigned d = 0; d < 4; d++)
+            assert(!level.map[tile + delta[d]]);
+        level.hunter = 0;
+        player.pos = tile - delta[1];
+        player.facing = EAST;
+        level.offset_x = level.offset_y = 1;
+        act(FORWARD);
+        assert((level.progress >> i) & 1 && !forest_page(i));
+        char want[] = "Page 0 of 8.";
+        want[5] = '1' + n;
+        assert(!strncmp(notice(), want, strlen(want)));
+        level.hunter = far_tile(10, NULL);
+        if (n < FOREST_PAGES - 1) {
+            assert(pursuit_interval() < interval && archive.page == CLOSED);
+            interval = pursuit_interval();
+        }
+    }
+    // The last page brings a clue, as any task does.
+    assert(level.progress == DONE && archive.page == READING && archive.count == 1);
+    assert(!*task_hint());
+    // No Library from here: closing the page, the wood lets you go.
+    unsigned from = level.stage, lost = player.lost;
+    act(USE);
+    assert(archive.page == CLOSED && rift() == RIFT_PASSAGE && forest());
+    finish_rift();
+    assert(!forest() && ordinary(level.stage) && level.stage != from && player.lost == lost);
+    assert(!strcmp(notice(), floor_name(level.stage)));
+    // Down closes it the same way.
+    enter_wood();
+    level.progress = DONE - 1;
+    read_trace();
+    level.progress = DONE;
+    act(BACK);
+    assert(rift() == RIFT_PASSAGE);
+    finish_rift();
+    assert(!forest());
+    // Being caught in the wood fractures as anywhere else.
+    enter_wood();
+    level.hunter = player.pos + 1;
+    if (level.map[level.hunter]) level.hunter = player.pos - 1;
+    assert(!level.map[level.hunter]);
+    level.threat = OBSERVER;
+    player.facing = level.hunter == player.pos + 1 ? 3 * EAST : EAST;
+    unsigned facing = player.facing;
+    for (unsigned t = 0; t < 20000 && !rifting(); t += 100)
+        advance_time(100, false);
+    // Caught: it stops beside you, you turn to see it, and only then tear.
+    assert(rift() == RIFT_GRAB && level.hunter != player.pos && player.facing == (facing + 16) % 32);
+    assert(!strcmp(notice(), "Something found you. It takes a piece."));
+    advance_time(1000, false);
+    assert(!rift_cover() && player.lost == 2);
+    finish_rift();
+    assert(player.lost == 3 && !strcmp(notice(), "Something found you. It takes a piece."));
+    wait(5100);
+    assert(!strcmp(notice(), floor_name(level.stage)));
 }
 
 int main(void) {
@@ -954,6 +1125,7 @@ int main(void) {
     library_tests();
     task_tests();
     flicker_tests();
+    forest_tests();
     new_game(1);
     assert(!level.map[DOOR] && level.map[DOOR + 1] && level.map[DOOR - 1]);
     repeat(FORWARD, 14);

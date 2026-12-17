@@ -102,6 +102,8 @@ unsigned stirring(void) {
     return hunter_moves(silence_ms) ? 2 : 1;
 }
 
+bool stuttering(void) { return stutter_dark && stirring(); }
+
 bool lamp_dark(unsigned tile) {
     unsigned n = stutter_dark ? stirring() : 0;
     // Lamps hang one per tile, so any four in a row hold each residue once.
@@ -123,6 +125,9 @@ unsigned light_loss(void) {
     if (!ordinary(level.stage)) return 0;
     if (lights_out()) return 4;
     unsigned loss = (level.light & 3) + 2 * flicker_dark;
+    // A stuttering lamp takes some of the room's light with it: a little
+    // while the occupant waits, more once it hunts.
+    if (stutter_dark) loss += stirring();
     if (level.hunter) {
         unsigned d = distance_to_hunter();
         loss += (player.lost >= 5) + (d <= 64) + (d <= 16);
@@ -147,7 +152,7 @@ static const char *report(void) {
                                           "Surface beacon out of range.",
                                           "This wing was demolished.",
                                           "Camera delay exceeds recording time."};
-    return reports[level.stage - FIRST];
+    return forest() ? "No floor plan shows trees." : reports[level.stage - FIRST];
 }
 
 // Called for new floors and after Continue. Old single-room saves need
@@ -261,17 +266,31 @@ void resume_scene(void) {
 // glitch lines build until they fill the screen. The floor changes behind
 // them, and they clear. The escape through the Firewall's door does the same
 // without the pause, and lands back at the desk.
-enum { RIFT_HOLD = 1600, RIFT_RISE = 1500, RIFT_FALL = 1500 };
+// Caught, you turn and see it first.
+enum { RIFT_HOLD = 1600, RIFT_LOOK = 1100, RIFT_RISE = 1500, RIFT_FALL = 1500 };
 static uint8_t rift_kind;
 static unsigned rift_ms;
+static const char found[] = "Something found you. It takes a piece.";
 
-static unsigned rift_peak(void) { return (rift_kind == RIFT_FRACTURE ? RIFT_HOLD : 0) + RIFT_RISE; }
+static unsigned rift_peak(void) {
+    return (rift_kind == RIFT_FRACTURE ? RIFT_HOLD : rift_kind == RIFT_GRAB ? RIFT_LOOK : 0) + RIFT_RISE;
+}
 
 void begin_rift(enum Rift kind) {
     rift_kind = kind;
     rift_ms = 0;
     queued = NULL;
     if (kind == RIFT_FRACTURE) say(lost_thought());
+    if (kind == RIFT_GRAB) {
+        // A cut: you are already looking back at it.
+        if (level.hunter && level.hunter != player.pos) {
+            int dx = (int)(level.hunter % SIZE) - (int)(player.pos % SIZE);
+            int dy = (int)(level.hunter / SIZE) - (int)(player.pos / SIZE);
+            int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+            player.facing = ax >= ay ? (dx > 0 ? 8 : 24) : (dy > 0 ? 16 : 0);
+        }
+        say(found);
+    }
 }
 
 enum Rift rift(void) { return rift_kind; }
@@ -298,8 +317,23 @@ static void rift_time(unsigned ms) {
             queued = NULL;
             if (ordinary(level.stage)) say(floor_name(level.stage));
         } else if (kind == RIFT_GRAB) {
-            // Taken: the thought comes on arrival, then the floor's name.
+            // Taken. The words stay through the tear, then the floor's name.
             fracture();
+            if (ordinary(level.stage)) {
+                say(found);
+                queued = floor_name(level.stage);
+            }
+        } else if (kind == RIFT_PASSAGE) {
+            // The wood lets you go somewhere else, and takes nothing.
+            uint8_t from = level.stage, next;
+            do
+                next = FIRST + roll(16);
+            while (next == from);
+            // Never straight back into the trees.
+            do
+                enter(next);
+            while (forest());
+            say(floor_name(level.stage));
         } else {
             player.coffee = FULL;
             enter(WON);
@@ -441,7 +475,10 @@ bool advance_time(unsigned ms, bool active) {
             unsigned d = distance_to_hunter();
             unsigned zone = d <= 16 ? 2 : d <= 64;
             if (zone > proximity && !remaining) {
-                say(zone == 2 ? "Two occupants. One badge." : "Motion detected on this floor.");
+                if (forest())
+                    say(zone == 2 ? "It is right here." : "A branch snaps nearby.");
+                else
+                    say(zone == 2 ? "Two occupants. One badge." : "Motion detected on this floor.");
                 refresh = true;
             }
             proximity = zone;

@@ -12,7 +12,9 @@ void enter(uint8_t stage);
 void fracture(void);
 // Glitch lines between floors: out of steps, the escape through the
 // Firewall's door, or caught by what hunts the floor (drawn in reds).
-enum Rift { RIFT_NONE, RIFT_FRACTURE, RIFT_ESCAPE, RIFT_GRAB };
+// FRACTURE: the allowance ran out. ESCAPE: the Firewall's door. GRAB: an
+// occupant found you. PASSAGE: the wood lets you go, nothing lost.
+enum Rift { RIFT_NONE, RIFT_FRACTURE, RIFT_ESCAPE, RIFT_GRAB, RIFT_PASSAGE };
 void begin_rift(enum Rift kind);
 enum Rift rift(void);
 bool rifting(void);
@@ -22,6 +24,8 @@ void footstep(void);
 unsigned light_loss(void);
 unsigned stirring(void);
 bool lamp_dark(unsigned tile);
+// The occupant's stutter is dark right now.
+bool stuttering(void);
 const char *notice(void);
 unsigned caption_light(void);
 // The Void: milliseconds walked there, light left (0 to 32), the poem's

@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 entries = (ROOT / "art/shards.gpl").read_text().splitlines()[4:]
 colors = [tuple(map(int, line.split()[:3])) for line in entries]
 paths = sorted((ROOT / "art/sprites").glob("*.png"))
-if len(paths) != 26 or len(set(colors)) != 15:
-    raise ValueError("Expected 26 frames and 15 opaque colors")
+if len(paths) != 28 or len(set(colors)) != 15:
+    raise ValueError("Expected 28 frames and 15 opaque colors")
 
 for path in paths:
     source = (ROOT / "obj/gfx" / (path.stem + ".c")).read_text()

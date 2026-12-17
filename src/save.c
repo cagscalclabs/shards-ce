@@ -10,8 +10,8 @@
 // to the selected slot. The commit point is a successful read-back.
 // Checkpoints from before The Firewall cannot describe the new ending, so
 // this layout uses new names and older files are simply not offered.
-static const char *const slots[] = {"ShrdA11", "ShrdB11"};
-static const char *const retired[] = {"ShrdGrid", "ShrdA09", "ShrdB09", "ShrdA10", "ShrdB10"};
+static const char *const slots[] = {"ShrdA12", "ShrdB12"};
+static const char *const retired[] = {"ShrdGrid", "ShrdA09", "ShrdB09", "ShrdA10", "ShrdB10", "ShrdA11", "ShrdB11"};
 static int selected = -1;
 static uint32_t generation;
 static struct {
@@ -49,15 +49,19 @@ static bool valid(void) {
         l->offset_y > 63 || p->coffee > ALTERED || (l->stage != INTRO && p->coffee > REFILLED) ||
         p->lost > MAX_LOST || p->pos >= CELLS || l->stage > WON || l->hunter >= CELLS || a->trace >= CELLS ||
         a->paused_hunter >= CELLS || a->count > CLUES || a->page > CIPHER || a->topic > LEAVE ||
-        a->index >= CLUES || l->layout >= LAYOUTS || l->threat > 3 || l->task >= TASKS ||
+        a->index >= CLUES || l->layout > FOREST || l->threat > 3 || l->task > FOREST_TASK ||
         f->key >= 16 || f->cursor >= CODE_DIGITS || f->lamps >= 8 || (f->open && l->stage != FIREWALL) ||
         f->unlocked > 1 || (f->unlocked && (l->stage != FIREWALL || f->open)))
         return false;
     // Endless floors: only the layouts built tile by tile, with sane settings.
     if (l->endless > 1 || (l->endless && !(ordinary(l->stage) || l->stage == ZERO || l->stage == LIBRARY || l->stage == VOID)) ||
-        (l->endless && l->layout != MODULES && l->layout != HALL && l->layout != ATRIUM) ||
+        (l->endless && l->layout != MODULES && l->layout != HALL && l->layout != ATRIUM && l->layout != FOREST) ||
         (l->endless && l->layout == ATRIUM && (l->density < 3 || l->density > 5)) ||
         (l->endless && l->layout == HALL && (l->density < 1 || l->density > 8)) || l->style > 31)
+        return false;
+    // The wood: endless, watched, and always set its pages.
+    if ((l->layout == FOREST) != (l->task == FOREST_TASK) ||
+        (l->layout == FOREST && (!l->endless || l->threat != 1 || !(ordinary(l->stage) || l->stage == LIBRARY))))
         return false;
     for (unsigned i = 0; i < CODE_DIGITS; i++)
         if (f->code[i] > 9 || f->entry[i] > 9) return false;
