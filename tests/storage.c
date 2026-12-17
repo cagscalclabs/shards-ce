@@ -13,7 +13,16 @@ static size_t len[3], offset;
 static bool truncate_write, corrupt_write;
 
 static int slot(const char *name) {
-    return !strcmp(name, "ShrdA12") ? 1 : !strcmp(name, "ShrdB12") ? 2 : 0;
+    return !strcmp(name, "ShrdSav") ? 1 : !strcmp(name, "ShrdTmp") ? 2 : 0;
+}
+uint8_t ti_Rename(const char *from, const char *to) {
+    int a = slot(from), b = slot(to);
+    if (len[b]) return 1;
+    if (!a || !b || !len[a]) return 2;
+    memcpy(data[b], data[a], len[a]);
+    len[b] = len[a];
+    len[a] = 0;
+    return 0;
 }
 uint8_t ti_Open(const char *name, const char *mode) {
     int id = slot(name);
@@ -40,7 +49,7 @@ size_t ti_Write(const void *src, size_t size, size_t n, uint8_t f) {
     assert(offset + size * n <= sizeof data[f]);
     if (truncate_write && offset) return 0;
     memcpy(data[f] + offset, src, size * n);
-    if (corrupt_write && !offset) data[f][7] ^= 1;
+    if (corrupt_write) data[f][offset] ^= 1;
     offset += size * n;
     len[f] = offset;
     return n;
@@ -67,27 +76,37 @@ static void route_saves(void) {
     act(USE);
     assert(level.stage == END && archive.count == RELEASE_CLUES);
 
+    // A Library reached between floors reloads, token and all, and leaving
+    // carries its charges onto the next floor.
     new_game(91);
     player.lost = 2;
-    enter(FIRST);
-    act(RIGHT);
-    act(FORWARD);
-    level.progress = DONE;
-    read_trace();
-    struct Level origin = level;
-    struct Player pose = player;
-    act(USE);
-    for (int i = 0; i < 6; i++)
+    arrive_library();
+    assert(level.token == AT(15, 17) && level.token_kind);
+    checkpoint();
+    assert(level.stage == LIBRARY && archive.origin == DRIFT && level.token);
+    for (int i = 0; i < 7; i++)
         act(FORWARD);
-    checkpoint();
-    assert(level.stage == LIBRARY && archive.origin == FIRST && archive.page == CLOSED);
+    assert(!level.token && player.tokens);
+    unsigned walked = player.steps;
     act(USE);
-    assert(archive.page == CATALOG);
-    checkpoint();
+    assert(archive.page == CATALOG && archive.topic == FLOORS);
     act(BACK);
     act(USE);
-    assert(level.stage == FIRST && !memcmp(&origin, &level, sizeof level));
-    assert(!memcmp(&pose, &player, sizeof player));
+    act(USE);
+    unsigned charges = player.steps;
+    assert(charges == walked + LOOKUP_COST);
+    checkpoint();
+    assert(archive.page == CATALOG && player.steps == charges && player.tokens);
+    act(FORWARD);
+    act(FORWARD);
+    assert(archive.topic == LEAVE);
+    act(USE);
+    assert(rift() == RIFT_PASSAGE);
+    for (unsigned t = 0; rifting() && t < 10000; t += 100)
+        advance_time(100, false);
+    assert(ordinary(level.stage) && player.steps == charges && player.lost == 2);
+    checkpoint();
+    assert(player.tokens && player.drift >= 1);
 
     // The End's terminal and The Firewall's keypad survive a reload.
     player.lost = 0;
@@ -161,6 +180,89 @@ static void endless_saves(void) {
     erase_game();
 }
 
+// Records are tag, two-byte length, value; "SHRD" leads and a digest trails.
+static size_t at;
+static uint32_t sum;
+static void raw(const void *src, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        data[1][at] = ((const uint8_t *)src)[i];
+        sum = sum * 33 + data[1][at++];
+    }
+}
+static void record(uint8_t tag, const void *src, uint16_t n) {
+    uint8_t head[3] = {tag, (uint8_t)n, (uint8_t)(n >> 8)};
+    raw(head, 3);
+    raw(src, n);
+}
+static void finish(void) {
+    memcpy(data[1] + at, &sum, 4);
+    len[1] = at + 4;
+}
+static void begin(void) {
+    memcpy(data[1], "SHRD", 4);
+    at = 4;
+    sum = 0x5348520a;
+}
+
+// Values a save leaves out take their defaults; records the game does not
+// know are skipped, and a short value fills what it can.
+static void records_tests(void) {
+    new_game(77);
+    player.drift = 6;
+    player.tokens = 3;
+    assert(save_game());
+    // Rebuild the same save in reverse order, without the drift and tokens
+    // records, with an unknown record and an oversized one.
+    uint8_t copy[4096];
+    size_t n = len[1];
+    memcpy(copy, data[1], n);
+    begin();
+    uint8_t junk[40] = {1, 2, 3};
+    record(250, junk, sizeof junk);
+    size_t ends[64], count = 0;
+    for (size_t i = 4; i + 4 < n;) {
+        ends[count++] = i;
+        i += 3 + (copy[i + 1] | copy[i + 2] << 8);
+    }
+    while (count--) {
+        size_t i = ends[count];
+        uint16_t size = copy[i + 1] | copy[i + 2] << 8;
+        if (copy[i] == 7 || copy[i] == 8) continue;
+        if (copy[i] == 6) {
+            // returns: a wider value keeps only its leading bytes.
+            uint8_t wide[4] = {copy[i + 3], 0x55, 0x55, 0x55};
+            record(6, wide, sizeof wide);
+            continue;
+        }
+        record(copy[i], copy + i + 3, size);
+    }
+    record(251, junk, 0);
+    finish();
+    unsigned seed = player.seed;
+    new_game(1);
+    assert(load_game() && player.seed == seed && player.drift == 1 && !player.tokens);
+    // A log shorter than the archive's leaves the rest empty.
+    new_game(78);
+    for (unsigned i = 0; i < 2; i++)
+        archive.log[archive.count++] = i;
+    assert(save_game());
+    n = len[1];
+    memcpy(copy, data[1], n);
+    begin();
+    for (size_t i = 4; i + 4 < n;) {
+        uint16_t size = copy[i + 1] | copy[i + 2] << 8;
+        record(copy[i], copy + i + 3, copy[i] == 63 ? 2 : size);
+        i += 3 + size;
+    }
+    finish();
+    archive.log[5] = 9;
+    assert(load_game() && archive.count == 2 && archive.log[1] == 1 && !archive.log[5]);
+    // A record running past the end is refused.
+    data[1][len[1] - 6] = 0xff;
+    assert(!load_game());
+    erase_game();
+}
+
 void storage_tests(void) {
     endless_saves();
     route_saves();
@@ -185,8 +287,31 @@ void storage_tests(void) {
     assert(load_game() && player.coffee == EMPTY);
     player.coffee = FULL;
     assert(save_game() && load_game() && player.coffee == FULL);
-    data[2][24] ^= 1;
+    assert(len[1] && !len[2]);
+    // A damaged save is refused rather than half loaded.
+    data[1][24] ^= 1;
+    assert(!load_game());
+    data[1][24] ^= 1;
+    assert(load_game() && player.coffee == FULL);
+    // A whole spare left by an interrupted save is the newer one; a broken
+    // spare falls back to the save.
+    player.coffee = EMPTY;
+    memcpy(data[2], data[1], len[1]);
+    len[2] = len[1];
+    assert(save_game() && len[1] && !len[2]);
+    memcpy(data[0], data[1], len[1]);
+    size_t old = len[1];
+    player.coffee = FULL;
+    assert(save_game());
+    memcpy(data[2], data[1], len[1]);
+    len[2] = len[1];
+    memcpy(data[1], data[0], old);
+    len[1] = old;
+    assert(load_game() && player.coffee == FULL);
+    data[2][30] ^= 1;
     assert(load_game() && player.coffee == EMPTY);
+    len[2] = 0;
+    records_tests();
     player.lost = 6;
     fracture();
     act(FORWARD);

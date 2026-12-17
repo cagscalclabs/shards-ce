@@ -5,7 +5,6 @@
 #include <string.h>
 
 struct Archive archive;
-struct Journey journey;
 
 // Nine plain statements about the cipher, then eight about the way
 // through, told slant. Every true one's false twin sits CLUE_PAIRS places later.
@@ -82,7 +81,7 @@ struct Entry {
     const char *name, *text;
 };
 static const struct Entry floors[] = {{"Level 0", "No hostile occupants on file."},
-                                      {"The Library", "Charges follow you back to your floor."},
+                                      {"The Library", "Charges follow you to the next floor."},
                                       {"The Void", "Eight missing pieces. No return."},
                                       {"The End", "Its terminal keeps everything you found."},
                                       {"The Firewall", "Three lights. Three tries."},
@@ -126,51 +125,22 @@ const char *entry_text(void) {
     return (archive.topic == FLOORS ? floors : entities)[archive.index].text;
 }
 
-// Keep the generated walls in a bitset while the walkable Library uses
-// the raycaster's map. The shard positions and step charges stay in place.
-void suspend_floor(void) {
-    journey.pos = player.pos;
-    journey.facing = player.facing;
-    journey.x = level.offset_x;
-    journey.y = level.offset_y;
-    memset(journey.walls, 0, sizeof journey.walls);
-    for (unsigned i = 0; i < CELLS; i++)
-        if (level.map[i]) journey.walls[i >> 3] |= 1u << (i & 7);
-    library_room();
+// Between floors the Library sometimes takes the place of the next one.
+void arrive_library(void) {
+    enter(LIBRARY);
+    archive.origin = DRIFT;
+    // The terminal opens on the newest clue, ready to judge.
+    archive.topic = archive.count ? VERIFY : FLOORS;
+    archive.index = archive.count ? archive.count - 1 : 0;
+    say("The Library. Consult the terminal in the center.");
 }
 
-static void visit(void) {
-    archive.origin = level.stage;
-    archive.paused_hunter = level.hunter;
-    level.hunter = 0;
-    level.stage = LIBRARY;
-    archive.page = CLOSED;
-    suspend_floor();
-    say("Consult the terminal in the center.");
-}
-static void resume(void) {
-    for (unsigned i = 0; i < CELLS; i++)
-        level.map[i] = (journey.walls[i >> 3] >> (i & 7)) & 1;
-    player.pos = journey.pos;
-    player.facing = journey.facing;
-    level.offset_x = journey.x;
-    level.offset_y = journey.y;
-    level.stage = archive.origin;
-    fog_edges();
-    level.hunter = archive.paused_hunter;
-    archive.origin = archive.paused_hunter = 0;
-    archive.page = CLOSED;
-    say("The room is just as I left it.");
-}
 static void query(void) {
     bool verify = archive.topic == VERIFY;
     player.steps += verify ? VERIFY_COST : LOOKUP_COST;
     if (verify) archive.verified[archive.log[archive.index]] = 1;
     archive.broken = (verify && roll(4) == 0) || player.steps >= level.budget;
-    if (archive.broken) {
-        resume();
-        fracture();
-    }
+    if (archive.broken) fracture();
     archive.page = RESPONSE;
 }
 
@@ -209,31 +179,16 @@ bool library_action(enum Action key) {
         if (key == USE || key == SECOND) archive.page = CLOSED;
         return true;
     }
-    if (archive.page == CLOSED) {
-        // ENTER returns to the Library once this floor's clue is in hand.
-        if (key != USE || !ordinary(level.stage) || archive.trace || level.progress != DONE || !archive.count ||
-            rifting() || forest())
-            return false;
-        archive.topic = VERIFY;
-        archive.index = archive.count - 1;
-        visit();
-    } else if (archive.page == READING) {
+    if (archive.page == CLOSED) return false;
+    if (archive.page == READING) {
         // The last page read, the wood lets you go.
         if ((key == USE || key == BACK) && forest() && level.progress == DONE && !rifting()) {
             archive.page = CLOSED;
             begin_rift(RIFT_PASSAGE);
             return true;
         }
-        // Mid-rift the floor is already going: the page only closes.
-        if (key == USE && (!ordinary(level.stage) || archive.trace || rifting()))
-            archive.page = CLOSED;
-        else if (key == USE)
-            visit();
-        else if (key == BACK) {
-            archive.page = CLOSED;
-            if (!archive.trace && ordinary(level.stage) && !rifting())
-                say("ENTER revisits the Library.");
-        }
+        // The clue goes in the journal. Only the Library can judge it.
+        if (key == USE || key == BACK) archive.page = CLOSED;
     } else if (archive.page == RESPONSE) {
         if (key == USE) archive.page = archive.broken ? CLOSED : CATALOG;
     } else if (key == FORWARD || key == BACK) {
@@ -243,9 +198,11 @@ bool library_action(enum Action key) {
         unsigned n = entries();
         archive.index = (archive.index + (key == LEFT ? n - 1 : 1)) % n;
     } else if (key == USE) {
-        if (archive.topic == LEAVE)
-            resume();
-        else
+        if (archive.topic == LEAVE) {
+            // Out through the glitch, onto another floor. Charges come along.
+            archive.page = CLOSED;
+            begin_rift(RIFT_PASSAGE);
+        } else
             query();
     }
     return true;

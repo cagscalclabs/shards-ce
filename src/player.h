@@ -3,9 +3,14 @@
 
 enum Coffee { EMPTY, FULL, SPILLED, REFILLED, SIGHTING, ALTERED };
 enum Action { IDLE, FORWARD, BACK, LEFT, RIGHT, USE, OTHER, SECOND, BACK_MENU };
+// Tokens found along the way: the Level Decoder draws the floor around
+// you, the Seeker leans toward what is worth finding.
+enum Token { DECODER = 1, SEEKER = 2, TOKENS = DECODER | SEEKER };
 struct Player {
     uint16_t pos, steps;
     uint8_t facing, lost, coffee, returns;
+    // Tokens held, and the Library's odds in tenths of turning up next.
+    uint8_t tokens, drift;
     uint32_t seed;
 };
 extern struct Player player;

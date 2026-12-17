@@ -10,6 +10,10 @@ unsigned ripple(void);
 extern const char *const poem[8];
 void enter(uint8_t stage);
 void fracture(void);
+// Roll the Library's odds for the next floor. True if it comes instead.
+bool drifted(void);
+// How long a floor is wandered before a missing token turns up.
+enum { TOKEN_WAIT = 90000 };
 // Glitch lines between floors: out of steps, the escape through the
 // Firewall's door, or caught by what hunts the floor (drawn in reds).
 // FRACTURE: the allowance ran out. ESCAPE: the Firewall's door. GRAB: an

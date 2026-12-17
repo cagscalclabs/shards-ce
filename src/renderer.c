@@ -257,7 +257,9 @@ static const char *const art[][8] = {
     {"..kkkk..", "..kmmk..", "..kssk..", "..kmmk..", "..kssk..", "..kmmk..", "..kssk..", "..kkkk.."},
     {"..kkkk..", "..knnk..", "...mm...", ".kkkkkk.", "...mm...", "...mm...", ".kkkkkk.", ".k....k."},
     {"........", "..www...", "..wkww..", "..wwww..", "..wkkw..", "..wwww..", "........", "........"},
-    {"dwwwwwwd", "dddddddd", "...kk...", "..skks..", ".s.kk.s.", "s..kk..s", "k..kk..k", "..k..k.."}};
+    {"dwwwwwwd", "dddddddd", "...kk...", "..skks..", ".s.kk.s.", "s..kk..s", "k..kk..k", "..k..k.."},
+    {"........", "..kttk..", ".ktwwtk.", ".kwccwk.", ".kwccwk.", ".ktwwtk.", "..kttk..", "........"},
+    {"...kk...", "..kgwk..", "..kggk..", ".kgggfk.", ".kbggbk.", "..kbbk..", "...kk...", "........"}};
 // convimg stores two pixels per byte. Palette slot zero is transparent.
 #define FRAME(name)                                                                                     \
     _Static_assert(name##_width == 16 && name##_height == 16 && name##_size == 128,                     \
@@ -290,13 +292,15 @@ FRAME(cabinet);
 FRAME(chair);
 FRAME(page);
 FRAME(lamplighter);
+FRAME(decoder);
+FRAME(seeker);
 #undef FRAME
 static const uint8_t *const detailed[] = {
     shard_data,     shadow_data,    brewer_data,    desk_data,      door_data,    clock_data,
     trace_data,     observer_data,  listener_data,  mimic_data,     shadow1_data, shadow2_data,
     observer1_data, observer2_data, listener1_data, listener2_data, mimic1_data,  mimic2_data,
     keypad_data,    mirror_data,    switch_red_data, switch_gold_data, switch_green_data, phone_data, cabinet_data, chair_data,
-    page_data, lamplighter_data};
+    page_data, lamplighter_data, decoder_data, seeker_data};
 // Kinds past the enemies sit after the eight alternate enemy poses.
 _Static_assert(sizeof detailed / sizeof *detailed == SPRITE_KINDS + 8, "one frame per sprite kind");
 static const uint8_t sprite_ink[16] = {0,   WHITE, CYAN,  RED,  GOLD, BROWN, GRAY,   DARK,
@@ -389,7 +393,7 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     if (z <= 0 || side > z + 64 || side < -z - 64) return;
     int h = 12800 / z, mid = 160 + 200 * side / z;
     if (mid < -128 || mid >= 448) return;
-    bool small = kind == S_SHARD || kind == S_TRACE || kind == S_MIMIC || kind == S_KEYPAD || kind == S_PAGE ||
+    bool small = kind == S_SHARD || kind == S_TRACE || kind == S_MIMIC || kind == S_KEYPAD || kind == S_PAGE || kind == S_DECODER || kind == S_SEEKER ||
                  (kind >= S_SWITCH_RED && kind <= S_PHONE);
     // Furniture stands on the floor at half the wall's height.
     bool prop = kind == S_DESK || kind == S_CABINET || kind == S_CHAIR;
@@ -1037,6 +1041,71 @@ static void terminal(void) {
     gfx_SetTextFGColor(WHITE);
 }
 
+// ------------------------------------------------------------ tokens
+// The Level Decoder: the floor drawn in a circle at the top right, turned
+// so that ahead is up. It reaches two tiles for every shard still held.
+enum { MAP_X = 284, MAP_Y = 48, MAP_BLOCKS = 14 };
+static void decoder_map(void) {
+    // Half the blocks across each two-pixel row of the circle.
+    static const uint8_t half[MAP_BLOCKS] = {13, 13, 13, 13, 13, 12, 12, 12, 11, 10, 9, 8, 7, 5};
+    int reach = 2 * (MAX_LOST - player.lost);
+    if (reach <= 0) return;
+    int fx, fy;
+    direction(&fx, &fy);
+    // World units per screen pixel, in 256ths, along the screen's right
+    // and down directions.
+    int unit = reach * 128 * 256 / (2 * MAP_BLOCKS);
+    int rx = unit * -fy / 128, ry = unit * fx / 128, dx = -unit * fx / 128, dy = -unit * fy / 128;
+    int cx = world_x(), cy = world_y();
+    gfx_SetColor(SLATE);
+    gfx_Circle(MAP_X, MAP_Y, 2 * MAP_BLOCKS + 1);
+    for (int by = -MAP_BLOCKS; by < MAP_BLOCKS; by++) {
+        int n = half[by < 0 ? -by - 1 : by], sy = 2 * by + 1, sx = -2 * n + 1;
+        int wx = sx * rx + sy * dx, wy = sx * ry + sy * dy;
+        uint8_t *line = &gfx_vbuffer[MAP_Y + 2 * by][MAP_X - 2 * n];
+        for (int bx = -n; bx < n; bx++, line += 2, wx += 2 * rx, wy += 2 * ry) {
+            int x = cx + (wx >> 8), y = cy + (wy >> 8);
+            uint8_t c = DARK;
+            if (x >= 0 && y >= 0 && x < SIZE * 128 && y < SIZE * 128) {
+                uint8_t cell = level.map[AT(x >> 7, y >> 7)];
+                c = cell == FOG ? DARK : cell ? GRAY : INK;
+            }
+            line[0] = line[1] = line[320] = line[321] = c;
+        }
+    }
+    box(MAP_X - 1, MAP_Y - 1, 2, 2, WHITE);
+    box(MAP_X - 1, MAP_Y - 4, 2, 2, GOLD);
+}
+
+// The Seeker: a mark along the top edge that leans toward the nearest thing
+// worth finding. Straight toward it, not along the way there; at the edges
+// and darker when it lies behind.
+static void seeker_mark(void) {
+    unsigned tile = seeker_target();
+    if (!tile) return;
+    int z, side;
+    view((int)(tile % SIZE) * 128 + 64 - world_x(), (int)(tile / SIZE) * 128 + 64 - world_y(), &z, &side);
+    int across = side < 0 ? -side : side, x;
+    if (z > 0)
+        x = 160 + 140 * side / (across + z);
+    else
+        x = side < 0 ? 14 : 306;
+    uint8_t c = z > 0 ? GOLD : RUST;
+    for (int k = 0; k < 4; k++) {
+        box(x - k, 3 + k, 2 * k + 1, 1, c);
+        box(x - k, 9 - k, 2 * k + 1, 1, c);
+    }
+}
+
+static void tokens(void) {
+    bool here = level.stage == ZERO || ordinary(level.stage) || level.stage == RUN || level.stage == LIBRARY ||
+                level.stage == END || level.stage == FIREWALL;
+    if (!here) return;
+    if (level.token) project(level.token, level.token_kind == DECODER ? S_DECODER : S_SEEKER);
+    if (player.tokens & DECODER) decoder_map();
+    if (player.tokens & SEEKER) seeker_mark();
+}
+
 // Glitch lines across the view while the floor changes. cover runs from 0
 // (clear) to 256 (every line taken). Bands of one to four lines are torn
 // sideways, smeared into a colour, or striped; at full cover nothing of the
@@ -1237,6 +1306,7 @@ void render(void) {
             project_at(level.hunter, wood ? S_LAMPLIGHTER : sprite[threat()], gx, gy);
         }
     }
+    tokens();
     rift_lines(rift_cover());
     caption();
     gfx_SwapDraw();

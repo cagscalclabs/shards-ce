@@ -51,6 +51,9 @@ struct Level {
     uint8_t endless, style, density;
     int16_t origin_x, origin_y;
     uint32_t world;
+    // A token waiting on this floor, and which one.
+    uint16_t token;
+    uint8_t token_kind;
 };
 // Level 0 is the only floor entered with every shard held, so the shorter
 // allowance applies there. Each missing shard adds time to find it.
@@ -67,6 +70,8 @@ const char *floor_name(unsigned stage);
 // nothing else uses and that passes the optional test. Zero when none does.
 unsigned far_tile(unsigned min_distance, bool (*fits)(unsigned tile));
 bool taken(unsigned tile);
+// A random free tile between lo and hi steps from the player, or zero.
+unsigned near_tile(unsigned lo, unsigned hi);
 // Endless floors: recentre the window on the player if needed. Objects that
 // fall outside it are placed again elsewhere in view. True if it moved.
 bool recentre(void);

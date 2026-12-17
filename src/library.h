@@ -8,21 +8,16 @@ enum { LOOKUP_COST = 12, VERIFY_COST = 30, CLUE_PAIRS = 17, CLUES = 2 * CLUE_PAI
 enum Page { CLOSED, READING, CATALOG, RESPONSE, RELEASE, CIPHER };
 enum Topic { FLOORS, ENTITIES, VERIFY, LEAVE };
 struct Archive {
-    uint16_t trace, paused_hunter;
+    uint16_t trace;
     uint8_t origin, count, log[CLUES], verified[CLUES];
     uint8_t page, topic, index, broken;
 };
 extern struct Archive archive;
 
-// The floor left behind while consulting the Library.
-struct Journey {
-    uint8_t walls[CELLS / 8];
-    uint16_t pos;
-    int8_t x, y;
-    uint8_t facing;
-};
-extern struct Journey journey;
-void suspend_floor(void);
+// The Library turns up on its own between floors. Arriving that way, the
+// origin is DRIFT; from Level 0's stillness it is ZERO.
+enum { DRIFT = 0 };
+void arrive_library(void);
 void read_trace(void);
 // What the stand-still path's terminal tells you, as clue numbers.
 enum { RELEASE_CLUES = 4 };

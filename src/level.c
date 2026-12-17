@@ -393,12 +393,37 @@ static void face_open(void) {
 }
 
 bool taken(unsigned tile) {
-    if (tile == player.pos || tile == level.hunter || tile == archive.trace) return true;
+    if (tile == player.pos || tile == level.hunter || tile == archive.trace || tile == level.token) return true;
     for (unsigned i = 0; i < MAX_LOST - 1; i++)
         if (level.shards[i] == tile) return true;
     for (unsigned i = 0; i < SPOTS; i++)
         if (level.spot[i] == tile) return true;
     return false;
+}
+
+unsigned near_tile(unsigned lo, unsigned hi) {
+    memset(mark, 0, CELLS);
+    unsigned end = 0, count = 0;
+    queue[end++] = player.pos;
+    mark[player.pos] = 1;
+    for (unsigned head = 0; head < end; head++) {
+        unsigned c = queue[head];
+        if (mark[c] > hi + 1) break;
+        if (mark[c] > lo && !taken(c) && !solid_spot(c)) ++count;
+        for (unsigned d = 0; d < 4; d++) {
+            unsigned n = c + delta[d];
+            if (level.map[n] || mark[n]) continue;
+            mark[n] = mark[c] + 1;
+            queue[end++] = n;
+        }
+    }
+    if (!count) return 0;
+    unsigned pick = roll_wide(count);
+    for (unsigned i = 0; i < end; i++) {
+        unsigned c = queue[i];
+        if (mark[c] > lo && mark[c] <= hi + 1 && !taken(c) && !solid_spot(c) && !pick--) return c;
+    }
+    return 0;
 }
 
 unsigned far_tile(unsigned min_distance, bool (*fits)(unsigned tile)) {
@@ -701,6 +726,9 @@ bool recentre(void) {
     unsigned held = level.stage == VOID ? 0 : player.lost;
     level.hunter = shifted(level.hunter, dx, dy);
     archive.trace = shifted(archive.trace, dx, dy);
+    // A token left behind turns up near you again.
+    if (level.token && !(level.token = shifted(level.token, dx, dy))) level.token = near_tile(3, 6);
+    if (!level.token) level.token_kind = 0;
     for (unsigned i = 0; i < held; i++)
         level.shards[i] = shifted(level.shards[i], dx, dy);
     bool scattered = false;
@@ -788,7 +816,7 @@ void generate(void) {
     memset(level.map, 1, CELLS);
     memset(level.shards, 0, sizeof level.shards);
     memset(level.spot, 0, sizeof level.spot);
-    level.hunter = 0;
+    level.hunter = level.token = level.token_kind = 0;
     level.layout = level.light = level.threat = level.task = level.progress = 0;
     level.endless = level.style = level.density = 0;
     level.origin_x = level.origin_y = 0;
@@ -806,6 +834,12 @@ void generate(void) {
     if (level.stage == LIBRARY) {
         archive.origin = ZERO;
         library_room();
+        // A token you lack waits on the way to the terminal.
+        if (player.tokens != TOKENS) {
+            uint8_t missing = TOKENS & ~player.tokens;
+            level.token_kind = missing == TOKENS ? (roll(2) ? DECODER : SEEKER) : missing;
+            level.token = AT(15, 17);
+        }
         return;
     }
     if (level.stage == END) {

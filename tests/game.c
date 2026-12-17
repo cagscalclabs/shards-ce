@@ -89,6 +89,12 @@ static void stand(unsigned tile) {
     level.offset_x = level.offset_y = 0;
 }
 
+// Fracture onto an ordinary floor: the Library's odds are nil this once.
+static void floor_fracture(void) {
+    player.drift = 0;
+    fracture();
+}
+
 // Let a rift between floors play out.
 static void finish_rift(void) {
     for (unsigned t = 0; rifting() && t < 10000; t += 100)
@@ -361,9 +367,9 @@ static void task_tests(void) {
         solve(task);
         assert(solved() && archive.page == READING && archive.count == 1 && !archive.trace);
         assert(!*task_hint() && !lights_out() && !ringing());
-        // From the clue, ENTER leads to the Library.
+        // The clue page closes; the Library is not reached from here.
         act(USE);
-        assert(level.stage == LIBRARY && archive.origin == FIRST + task % 16);
+        assert(level.stage == FIRST + task % 16 && archive.page == CLOSED);
     }
     // Every floor can host every family somewhere, and generation varies.
     unsigned layouts = 0, threats = 0, tasks = 0, woods = 0;
@@ -405,53 +411,96 @@ static void library_tests(void) {
         if (lost == 1 || lost == 7) assert(diff == 0);
     }
     assert(archive.count == CLUES);
+    // A clue page only closes. Nothing leads to the Library from a floor.
     new_game(77);
     player.lost = 1;
     enter(FIRST);
-    unsigned hunter = level.hunter;
-    // No Library before the floor's task is done.
-    act(USE);
-    assert(level.stage == FIRST && archive.page == CLOSED);
     level.progress = DONE;
     read_trace();
     assert(archive.page == READING && archive.count == 1);
     act(USE);
+    assert(level.stage == FIRST && archive.page == CLOSED);
+    act(USE);
+    assert(level.stage == FIRST && archive.page == CLOSED);
+    // Between floors it comes on its own: a tenth likelier each time, and
+    // back to a tenth after a visit. Never more than ten floors apart.
+    unsigned gaps[11] = {0}, gap = 0;
+    for (unsigned i = 0; i < 6000; i++) {
+        ++gap;
+        if (!drifted()) continue;
+        assert(gap <= 10 && player.drift == 1);
+        ++gaps[gap];
+        gap = 0;
+    }
+    assert(gaps[1] > 40 && gaps[3] > gaps[1] && gaps[10] < gaps[4]);
+    // Arriving that way: the terminal, a token on the way to it, and the
+    // newest clue ready to judge.
+    player.drift = 10;
+    fracture();
+    assert(level.stage == LIBRARY && archive.origin == DRIFT && player.drift == 1 && player.lost == 2);
+    assert(!strcmp(notice(), "The Library. Consult the terminal in the center."));
+    assert(level.token == AT(15, 17) && level.token_kind && !player.tokens);
+    uint8_t kind = level.token_kind;
     use_terminal();
-    assert(archive.page == CATALOG && !advance_time(60000, false));
+    assert(player.tokens == kind && !level.token && archive.page == CATALOG && archive.topic == VERIFY);
+    assert(!advance_time(60000, false));
+    unsigned walked = player.steps;
     act(FORWARD);
     act(USE);
-    assert(archive.page == RESPONSE && player.steps == LOOKUP_COST);
+    assert(archive.page == RESPONSE && player.steps == walked + LOOKUP_COST);
     act(USE);
     act(FORWARD);
     act(USE);
-    assert(player.steps == 2 * LOOKUP_COST && player.lost == 1);
+    assert(player.steps == walked + 2 * LOOKUP_COST && player.lost == 2);
     act(USE);
-    act(FORWARD);
-    act(USE);
-    assert(level.stage == FIRST && level.hunter == hunter && archive.page == CLOSED);
-    act(USE);
-    use_terminal();
+    act(BACK);
+    act(BACK);
+    assert(archive.topic == VERIFY);
     player.seed = 2; // next xorshift byte is 66, no fracture
     act(USE);
     assert(!archive.broken && !strcmp(entry_text(), "TRUE"));
-    assert(player.steps == 2 * LOOKUP_COST + VERIFY_COST && archive.verified[archive.log[0]]);
+    assert(player.steps == walked + 2 * LOOKUP_COST + VERIFY_COST && archive.verified[archive.log[0]]);
     act(USE);
     player.seed = 1; // next byte is 33, triggers the risk
     act(USE);
-    assert(archive.broken && player.lost == 2 && level.hunter && !strcmp(entry_text(), "TRUE"));
+    // Broken: straight onto a new floor, never the Library again.
+    assert(archive.broken && player.lost == 3 && ordinary(level.stage) && !strcmp(entry_text(), "TRUE"));
     act(USE);
-    read_trace();
-    act(USE);
+    assert(archive.page == CLOSED);
+    // Spending the last step breaks it too.
+    player.drift = 10;
+    fracture();
+    assert(level.stage == LIBRARY && player.lost == 4);
+    assert(level.token_kind == (TOKENS & ~kind));
     use_terminal();
+    assert(player.tokens == TOKENS);
     player.steps = level.budget - VERIFY_COST;
     player.seed = 2;
     act(USE);
-    assert(archive.broken && player.lost == 3);
+    assert(archive.broken && player.lost == 5);
     act(USE);
+    // Leaving: through the glitch onto another floor, charges and all.
+    player.drift = 10;
+    fracture();
+    assert(level.stage == LIBRARY && !level.token);
+    use_terminal();
+    act(FORWARD);
+    act(USE);
+    act(USE);
+    unsigned charges = player.steps;
+    act(FORWARD);
+    act(FORWARD);
+    assert(archive.topic == LEAVE);
+    act(USE);
+    assert(archive.page == CLOSED && rift() == RIFT_PASSAGE);
+    finish_rift();
+    assert(ordinary(level.stage) && player.steps == charges && player.lost == 6);
+    assert(!strcmp(notice(), floor_name(level.stage)));
+    // Into the Void from the Library.
     player.lost = 7;
-    enter(LAST);
     read_trace();
     act(USE);
+    arrive_library();
     use_terminal();
     player.steps = level.budget - 1;
     player.seed = 1;
@@ -660,7 +709,7 @@ static void threat_tests(void) {
     // Running wakes it too: four tiles from the start.
     new_game(22);
     player.lost = 6;
-    fracture();
+    floor_fracture();
     level.world = 0; // No furniture in the way for this one.
     for (unsigned i = 0; i < RUN_WAKE_STEPS - 1; i++) {
         assert(stride_on(false, 64));
@@ -675,7 +724,7 @@ static void threat_tests(void) {
     for (unsigned seed = 1; seed <= 40; seed++) {
         new_game(seed);
         player.lost = 6;
-        fracture();
+        floor_fracture();
         assert(level.stage == RUN && level.map[RUN_START_DOOR] && level.map[RUN_END_DOOR]);
         assert(!level.map[RUN_START_DOOR + 1] && !level.map[RUN_END_DOOR + 1]);
         const uint16_t *props;
@@ -714,7 +763,7 @@ static void threat_tests(void) {
     }
     new_game(21);
     player.lost = 6;
-    fracture();
+    floor_fracture();
     // Walk the centre of the hall, passing through the furniture (tested
     // above): the world's seed of zero builds none.
     level.world = 0;
@@ -796,19 +845,13 @@ static void endless_tests(void) {
         // Whatever fell behind was found again ahead.
         if (player.lost) assert(level.hunter);
         assert(level.task == task && (level.progress == DONE || level.task / VARIANTS == BLACKOUT || level.spot[0]));
-        // Library visits keep the fog ring and the world.
+        // A clue page only closes: the floor and its world stay put.
         if (ordinary(stage)) {
             int ox = level.origin_x;
             level.progress = DONE;
             read_trace();
             act(USE);
-            assert(level.stage == LIBRARY && level.map[0] == 1);
-            level.hunter = 0;
-            use_terminal();
-            assert(archive.page == CATALOG);
-            act(BACK);
-            act(USE);
-            assert(level.stage == stage && level.origin_x == ox && level.map[0] == FOG);
+            assert(level.stage == stage && archive.page == CLOSED && level.origin_x == ox && level.map[0] == FOG);
             check_map();
         }
     }
@@ -1083,8 +1126,12 @@ static void forest_tests(void) {
     act(USE);
     assert(archive.page == CLOSED && rift() == RIFT_PASSAGE && forest());
     finish_rift();
-    assert(!forest() && ordinary(level.stage) && level.stage != from && player.lost == lost);
-    assert(!strcmp(notice(), floor_name(level.stage)));
+    // Another floor, or now and then the Library, which counts the wood too.
+    assert(!forest() && player.lost == lost);
+    if (level.stage == LIBRARY)
+        assert(archive.origin == DRIFT && player.drift == 1);
+    else
+        assert(ordinary(level.stage) && level.stage != from && !strcmp(notice(), floor_name(level.stage)));
     // Down closes it the same way.
     enter_wood();
     level.progress = DONE - 1;
@@ -1115,6 +1162,74 @@ static void forest_tests(void) {
     assert(!strcmp(notice(), floor_name(level.stage)));
 }
 
+// Tokens: after a while on a floor one you lack turns up close by, once.
+static void token_tests(void) {
+    new_game(4242);
+    player.lost = 2;
+    do
+        enter(FIRST + 2);
+    while (forest());
+    level.hunter = 0;
+    wait(TOKEN_WAIT - 2000);
+    assert(!level.token);
+    wait(3000);
+    assert(level.token && level.token_kind && !strcmp(notice(), "A token to guide your way appears nearby."));
+    int x = (int)(level.token % SIZE) - (int)(player.pos % SIZE), y = (int)(level.token / SIZE) - (int)(player.pos / SIZE);
+    assert((x < 0 ? -x : x) + (y < 0 ? -y : y) <= 7 && !level.map[level.token]);
+    // The Seeker would lean toward it, or something nearer.
+    unsigned target = seeker_target();
+    assert(target);
+    // Walk onto it.
+    uint8_t kind = level.token_kind;
+    bool taken_up = false;
+    for (unsigned d = 0; d < 4 && !taken_up; d++) {
+        unsigned from = level.token - delta[d];
+        if (level.map[from] || solid_spot(from)) continue;
+        player.pos = from;
+        player.facing = d * EAST;
+        level.offset_x = level.offset_y = d == 1 || d == 2 ? 1 : -1;
+        act(FORWARD);
+        taken_up = player.tokens == kind;
+    }
+    assert(taken_up && !level.token && strstr(notice(), kind == DECODER ? "Decoder" : "Seeker"));
+    // Only one a floor.
+    wait(TOKEN_WAIT + 5000);
+    assert(!level.token);
+    // The next floor offers the other one; with both held, nothing more.
+    floor_fracture();
+    level.hunter = 0;
+    wait(TOKEN_WAIT + 1000);
+    assert(level.token_kind == (TOKENS & ~kind));
+    player.tokens = TOKENS;
+    level.token = level.token_kind = 0;
+    floor_fracture();
+    level.hunter = 0;
+    wait(TOKEN_WAIT + 1000);
+    assert(!level.token);
+    // The Seeker leans toward the nearest shard when one is closest.
+    unsigned beside = 0;
+    for (unsigned d = 0; d < 4 && !beside; d++)
+        if (!level.map[player.pos + delta[d]] && !taken(player.pos + delta[d])) beside = player.pos + delta[d];
+    assert(beside);
+    level.shards[0] = beside;
+    assert(seeker_target() == beside);
+    // Caught, you may lose a token as well as a shard.
+    level.hunter = player.pos + delta[0];
+    if (level.map[level.hunter]) level.hunter = player.pos + delta[2];
+    level.threat = SHADOW;
+    unsigned lost = player.lost;
+    for (unsigned t = 0; t < 20000 && !rifting(); t += 50)
+        advance_time(50, false);
+    assert(rift() == RIFT_GRAB);
+    player.drift = 0;
+    finish_rift();
+    assert(player.lost == lost + 1 && (player.tokens == DECODER || player.tokens == SEEKER));
+    // In the Library and at The End, the Seeker points at the terminal.
+    player.tokens = TOKENS;
+    enter(END);
+    assert(seeker_target() == TERMINAL);
+}
+
 int main(void) {
     movement_tests();
     endless_tests();
@@ -1126,6 +1241,7 @@ int main(void) {
     task_tests();
     flicker_tests();
     forest_tests();
+    token_tests();
     new_game(1);
     assert(!level.map[DOOR] && level.map[DOOR + 1] && level.map[DOOR - 1]);
     repeat(FORWARD, 14);
@@ -1204,7 +1320,7 @@ int main(void) {
     finish_rift();
     // The thought is cosmetic: the next one differs from it.
     player.lost = 2;
-    fracture();
+    floor_fracture();
     assert(ordinary(level.stage) && *notice() && notice() != thought && strcmp(notice(), floor_name(level.stage)));
     player.lost = 1;
     enter(FIRST + 5);
@@ -1246,7 +1362,7 @@ int main(void) {
     assert(rift() == RIFT_GRAB && player.lost == 2);
     finish_rift();
     assert(player.lost == 3);
-    fracture();
+    floor_fracture();
     for (unsigned i = 0; i < 3; ++i) {
         level.hunter = 0;
         collect();
@@ -1264,7 +1380,7 @@ int main(void) {
     collect();
     assert(level.stage == ZERO && player.returns == 1 && !player.lost);
     for (unsigned i = 0; i < 8; i++)
-        fracture();
+        floor_fracture();
     assert(level.stage == VOID && player.lost == 8 && !level.hunter);
     void_tests();
     puts("32 tasks, 640 floors, the ending and progression checks passed");

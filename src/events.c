@@ -206,8 +206,29 @@ static const char *lost_thought(void) {
     return thoughts[pick];
 }
 
+// After a while on a floor, a token you lack turns up close by, though
+// never with the occupant close.
+static unsigned wander_ms;
+static bool offered;
+static void offer_token(unsigned ms) {
+    if (offered || level.token || player.tokens == TOKENS) return;
+    if (wander_ms < TOKEN_WAIT) {
+        wander_ms += ms;
+        return;
+    }
+    if (level.hunter && distance_to_hunter() <= 64) return;
+    unsigned tile = near_tile(3, 6);
+    if (!tile) return;
+    uint8_t missing = TOKENS & ~player.tokens;
+    level.token_kind = missing == TOKENS ? (glimmer(2) ? DECODER : SEEKER) : missing;
+    level.token = tile;
+    offered = true;
+    say("A token to guide your way appears nearby.");
+}
+
 void resume_scene(void) {
-    void_ms = 0;
+    void_ms = wander_ms = 0;
+    offered = false;
     queued = NULL;
     idle_ms = floor_ms = chase_ms = scene_ms = proximity = flicker_ms = pick_ms = 0;
     stutter_ms = 250 + glimmer(1500);
@@ -317,23 +338,36 @@ static void rift_time(unsigned ms) {
             queued = NULL;
             if (ordinary(level.stage)) say(floor_name(level.stage));
         } else if (kind == RIFT_GRAB) {
-            // Taken. The words stay through the tear, then the floor's name.
+            // Taken. If you carry a token, it may take that too. The words
+            // stay through the tear, then the floor's name.
+            if (player.tokens) {
+                uint8_t gone = player.tokens == TOKENS ? (roll(2) ? DECODER : SEEKER) : player.tokens;
+                player.tokens &= ~gone;
+            }
             fracture();
             if (ordinary(level.stage)) {
                 say(found);
                 queued = floor_name(level.stage);
             }
         } else if (kind == RIFT_PASSAGE) {
-            // The wood lets you go somewhere else, and takes nothing.
-            uint8_t from = level.stage, next;
-            do
-                next = FIRST + roll(16);
-            while (next == from);
-            // Never straight back into the trees.
-            do
-                enter(next);
-            while (forest());
-            say(floor_name(level.stage));
+            // The wood or the Library lets you go somewhere else, and takes
+            // nothing. Steps spent judging clues come along.
+            bool wood = forest();
+            unsigned charges = level.stage == LIBRARY ? player.steps : 0;
+            if (wood && drifted()) {
+                arrive_library();
+            } else {
+                uint8_t from = level.stage, next;
+                do
+                    next = FIRST + roll(16);
+                while (next == from);
+                // Never straight back into the trees.
+                do
+                    enter(next);
+                while (wood && forest());
+                player.steps = charges;
+                say(floor_name(level.stage));
+            }
         } else {
             player.coffee = FULL;
             enter(WON);
@@ -352,6 +386,17 @@ void enter(uint8_t stage) {
     resume_scene();
 }
 
+// Each new floor makes the Library a tenth likelier to come instead, and
+// a visit sets the odds back to a tenth.
+bool drifted(void) {
+    if (roll(10) < player.drift) {
+        player.drift = 1;
+        return true;
+    }
+    if (player.drift < 10) ++player.drift;
+    return false;
+}
+
 void fracture(void) {
     if (++player.lost == MAX_LOST) {
         enter(VOID);
@@ -359,6 +404,11 @@ void fracture(void) {
     }
     if (player.lost == MAX_LOST - 1 && level.stage != RUN) {
         enter(RUN);
+        return;
+    }
+    // Not on the way off Level 0, with nothing yet to judge.
+    if (level.stage != LIBRARY && level.stage != ZERO && drifted()) {
+        arrive_library();
         return;
     }
     uint8_t next;
@@ -424,6 +474,9 @@ bool advance_time(unsigned ms, bool active) {
         uint8_t stage = level.stage;
         if (task_tick(ms, active)) refresh = true;
         if (level.stage != stage || archive.page != CLOSED) return true;
+        uint16_t token = level.token;
+        offer_token(ms);
+        refresh |= token != level.token;
         if (level.light & FLICKER) {
             if (ms >= flicker_ms) {
                 flicker_dark = !flicker_dark;

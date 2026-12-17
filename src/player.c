@@ -9,8 +9,7 @@ struct Player player;
 
 void new_game(uint32_t seed) {
     archive = (struct Archive){0};
-    journey = (struct Journey){0};
-    player = (struct Player){.seed = seed ? seed : 1};
+    player = (struct Player){.seed = seed ? seed : 1, .drift = 1};
     firewall_init();
     enter(INTRO);
 }
@@ -147,6 +146,12 @@ bool stride_on(bool reverse, unsigned units) {
     if (level.stage != stage) {
         stride = 0;
         return true;
+    }
+    if (level.token && player.pos == level.token) {
+        player.tokens |= level.token_kind;
+        say(level.token_kind == DECODER ? "The Level Decoder. The floor draws itself around you."
+                                        : "The Seeker. It leans toward what you need.");
+        level.token = level.token_kind = 0;
     }
     if (level.stage == LIBRARY || level.stage == END || level.stage == FIREWALL) {
         prompt(true);

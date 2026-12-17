@@ -13,7 +13,7 @@ enum Lamp { LAMP_NORMAL, LAMP_NONE, LAMP_OFF, LAMP_PULSE, LAMP_RED };
 enum Sprite {
     S_SHARD, S_SHADOW, S_BREWER, S_DESK, S_DOOR, S_CLOCK, S_TRACE, S_OBSERVER, S_LISTENER, S_MIMIC,
     S_KEYPAD, S_MIRROR, S_SWITCH_RED, S_SWITCH_GOLD, S_SWITCH_GREEN, S_PHONE, S_CABINET, S_CHAIR,
-    S_PAGE, S_LAMPLIGHTER, SPRITE_KINDS
+    S_PAGE, S_LAMPLIGHTER, S_DECODER, S_SEEKER, SPRITE_KINDS
 };
 
 void task_setup(void);
@@ -35,6 +35,8 @@ void task_reset_timers(void);
 // Walking onto a page in the wood takes it. True if one was there.
 bool take_page(unsigned tile);
 unsigned pages_taken(void);
+// The nearest thing worth finding, for the Seeker. Zero when none.
+unsigned seeker_target(void);
 
 // What the renderer needs.
 enum Lamp lamp_state(unsigned tile);

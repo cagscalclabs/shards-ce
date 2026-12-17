@@ -200,6 +200,33 @@ bool take_page(unsigned tile) {
     return false;
 }
 
+static void closer(unsigned tile, unsigned *best, unsigned *far) {
+    if (!tile) return;
+    int x = (int)(tile % SIZE) - (int)(player.pos % SIZE), y = (int)(tile / SIZE) - (int)(player.pos / SIZE);
+    unsigned d = x * x + y * y;
+    if (d < *far) {
+        *far = d;
+        *best = tile;
+    }
+}
+
+unsigned seeker_target(void) {
+    if (level.stage == LIBRARY || level.stage == END) return level.token ? level.token : TERMINAL;
+    if (level.stage == FIREWALL) return firewall.unlocked ? FIREWALL_DOOR : KEYPAD;
+    if (!ordinary(level.stage) && level.stage != RUN) return 0;
+    unsigned best = 0, far = ~0u;
+    for (unsigned i = 0; i < player.lost && i < MAX_LOST - 1; i++)
+        closer(level.shards[i], &best, &far);
+    closer(archive.trace, &best, &far);
+    closer(level.token, &best, &far);
+    for (unsigned i = 0; i < FOREST_PAGES; i++)
+        closer(forest_page(i), &best, &far);
+    if (active() && level.task != FOREST_TASK)
+        for (unsigned i = 0; i < SPOTS; i++)
+            closer(level.spot[i], &best, &far);
+    return best;
+}
+
 static int switch_at(void) {
     for (unsigned i = 0; i < 3; i++)
         if (in_reach(level.spot[i])) return i;
