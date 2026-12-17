@@ -5,6 +5,7 @@
 #include "library.h"
 #include "firewall.h"
 #include "tasks.h"
+#include "entities.h"
 #include "save.h"
 
 // One save, ShrdSav, written as tagged records: a tag byte, a two-byte
@@ -42,7 +43,7 @@ static const struct Field fields[] = {
     FIELD(62, archive.count),   FIELD(63, archive.log),      FIELD(64, archive.verified), FIELD(65, archive.page),
     FIELD(66, archive.topic),   FIELD(67, archive.index),    FIELD(68, archive.broken),   FIELD(80, firewall.key),
     FIELD(81, firewall.code),   FIELD(82, firewall.entry),   FIELD(83, firewall.cursor),  FIELD(84, firewall.lamps),
-    FIELD(85, firewall.open),   FIELD(86, firewall.unlocked)};
+    FIELD(85, firewall.open),   FIELD(86, firewall.unlocked), FIELD(41, level.guise),    FIELD(42, level.revealed)};
 #undef FIELD
 enum { FIELDS = sizeof fields / sizeof *fields };
 
@@ -79,6 +80,9 @@ static bool valid(void) {
         (l->endless && l->layout != MODULES && l->layout != HALL && l->layout != ATRIUM && l->layout != FOREST) ||
         (l->endless && l->layout == ATRIUM && (l->density < 3 || l->density > 5)) ||
         (l->endless && l->layout == HALL && (l->density < 1 || l->density > 8)) || l->style > 31)
+        return false;
+    // Only a Mimic wears a disguise, and only a Mimic takes one off.
+    if (l->guise >= GUISES || l->revealed > 1 || ((l->guise || l->revealed) && l->threat != MIMIC))
         return false;
     // The wood: endless, watched, and always set its pages.
     if ((l->layout == FOREST) != (l->task == FOREST_TASK) ||

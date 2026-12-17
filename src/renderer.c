@@ -259,7 +259,12 @@ static const char *const art[][8] = {
     {"........", "..www...", "..wkww..", "..wwww..", "..wkkw..", "..wwww..", "........", "........"},
     {"dwwwwwwd", "dddddddd", "...kk...", "..skks..", ".s.kk.s.", "s..kk..s", "k..kk..k", "..k..k.."},
     {"........", "..kttk..", ".ktwwtk.", ".kwccwk.", ".kwccwk.", ".ktwwtk.", "..kttk..", "........"},
-    {"...kk...", "..kgwk..", "..kggk..", ".kgggfk.", ".kbggbk.", "..kbbk..", "...kk...", "........"}};
+    {"...kk...", "..kgwk..", "..kggk..", ".kgggfk.", ".kbggbk.", "..kbbk..", "...kk...", "........"},
+    {"........", "...w..w.", "..wc.ct.", ".ctrrrnt", "ctrkwkrn", ".nrrrrn.", "k.k..k.k", "k..kk..k"},
+    {".gggg...", ".gwwwg..", ".gwddwg.", ".gwrrwg.", ".gwrkwg.", ".gwwwwg.", ".gggggg.", "........"},
+    {"........", "..kttk..", ".ktwwtk.", ".kwrrwk.", ".kwrkwk.", ".ktwwtk.", "..kttk..", "........"},
+    {"...kk...", "..kgwk..", "..kgrk..", ".kgrkfk.", ".kbrrbk.", "..kbbk..", "...kk...", "........"}};
+_Static_assert(sizeof art / sizeof *art == SPRITE_KINDS, "one silhouette per sprite kind");
 // convimg stores two pixels per byte. Palette slot zero is transparent.
 #define FRAME(name)                                                                                     \
     _Static_assert(name##_width == 16 && name##_height == 16 && name##_size == 128,                     \
@@ -294,15 +299,24 @@ FRAME(page);
 FRAME(lamplighter);
 FRAME(decoder);
 FRAME(seeker);
+FRAME(maw);
+FRAME(trace_mimic);
+FRAME(decoder_mimic);
+FRAME(seeker_mimic);
+FRAME(maw1);
+FRAME(maw2);
 #undef FRAME
 static const uint8_t *const detailed[] = {
     shard_data,     shadow_data,    brewer_data,    desk_data,      door_data,    clock_data,
     trace_data,     observer_data,  listener_data,  mimic_data,     shadow1_data, shadow2_data,
     observer1_data, observer2_data, listener1_data, listener2_data, mimic1_data,  mimic2_data,
     keypad_data,    mirror_data,    switch_red_data, switch_gold_data, switch_green_data, phone_data, cabinet_data, chair_data,
-    page_data, lamplighter_data, decoder_data, seeker_data};
+    page_data, lamplighter_data, decoder_data, seeker_data, maw_data, trace_mimic_data, decoder_mimic_data,
+    seeker_mimic_data, maw1_data, maw2_data};
+// The Mimic's true form has its own two strides, after everything else.
+enum { MAW_POSE = SPRITE_KINDS + 8 - 1 };
 // Kinds past the enemies sit after the eight alternate enemy poses.
-_Static_assert(sizeof detailed / sizeof *detailed == SPRITE_KINDS + 8, "one frame per sprite kind");
+_Static_assert(sizeof detailed / sizeof *detailed == SPRITE_KINDS + 10, "one frame per sprite kind");
 static const uint8_t sprite_ink[16] = {0,   WHITE, CYAN,  RED,  GOLD, BROWN, GRAY,   DARK,
                                        INK, SLATE, GREEN, TEAL, ROSE, RUST,  INDIGO, CREAM};
 static const uint8_t ink[128] = {['c'] = CYAN,  ['w'] = WHITE,  ['d'] = DARK,  ['m'] = GRAY,
@@ -318,7 +332,8 @@ static unsigned motion(void) {
     static const uint8_t slow[] = {0, 0, 0, 0, 0, 1, 2, 1};
     static const uint8_t gait[] = {0, 1, 0, 2};
     unsigned t = clock() >> 12;
-    return threat() == OBSERVER || threat() == MIMIC ? slow[t & 7] : gait[(t >> 1) & 3];
+    // A disguised Mimic only blinks; unmasked, it crawls.
+    return threat() == OBSERVER || (threat() == MIMIC && !level.revealed) ? slow[t & 7] : gait[(t >> 1) & 3];
 }
 
 bool animate_threat(void) { return visible_threat && pose != motion(); }
@@ -394,6 +409,7 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     int h = 12800 / z, mid = 160 + 200 * side / z;
     if (mid < -128 || mid >= 448) return;
     bool small = kind == S_SHARD || kind == S_TRACE || kind == S_MIMIC || kind == S_KEYPAD || kind == S_PAGE || kind == S_DECODER || kind == S_SEEKER ||
+                 (kind >= S_FAKE_TRACE && kind <= S_FAKE_SEEKER) ||
                  (kind >= S_SWITCH_RED && kind <= S_PHONE);
     // Furniture stands on the floor at half the wall's height.
     bool prop = kind == S_DESK || kind == S_CABINET || kind == S_CHAIR;
@@ -408,7 +424,11 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     unsigned frame = kind >= S_KEYPAD ? kind + 8 : kind;
     if (near && tile == level.hunter && level.stage != RUN && kind != S_LAMPLIGHTER) {
         pose = motion();
-        if (pose) frame = 9 + 2 * threat() + pose;
+        // Disguises other than the shard hold still; only the glint gives them away.
+        if (pose && kind == S_MAW)
+            frame = MAW_POSE + pose;
+        else if (pose && kind < S_KEYPAD)
+            frame = 9 + 2 * threat() + pose;
     }
     int size = near ? 16 : 8;
     if (near) px /= 2;
@@ -426,7 +446,7 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     // redo the work only when the picture itself changes.
     // The Lamplighter's tube goes out whenever the wood's light stutters.
     bool unlit = kind == S_LAMPLIGHTER && stuttering();
-    unsigned key = 1 + frame + 32 * near + 64 * kind + 4096 * unlit;
+    unsigned key = 1 + frame + 64 * near + 128 * kind + 8192u * unlit;
     static struct Decoded cache[3], scratch;
     static uint8_t victim;
     struct Decoded *d = &scratch;
@@ -1301,9 +1321,12 @@ void render(void) {
         }
         if (level.hunter) {
             static const unsigned sprite[] = {S_SHADOW, S_OBSERVER, S_LISTENER, S_MIMIC};
+            static const unsigned guise[GUISES] = {S_MIMIC, S_FAKE_TRACE, S_FAKE_DECODER, S_FAKE_SEEKER};
+            unsigned kind = wood ? S_LAMPLIGHTER : sprite[threat()];
+            if (kind == S_MIMIC) kind = level.revealed ? S_MAW : guise[level.guise];
             int gx, gy;
             glide_offset(&gx, &gy);
-            project_at(level.hunter, wood ? S_LAMPLIGHTER : sprite[threat()], gx, gy);
+            project_at(level.hunter, kind, gx, gy);
         }
     }
     tokens();

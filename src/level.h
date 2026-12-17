@@ -54,6 +54,8 @@ struct Level {
     // A token waiting on this floor, and which one.
     uint16_t token;
     uint8_t token_kind;
+    // A Mimic's disguise, and whether it has dropped it.
+    uint8_t guise, revealed;
 };
 // Level 0 is the only floor entered with every shard held, so the shorter
 // allowance applies there. Each missing shard adds time to find it.

@@ -3,6 +3,7 @@
 #include "camera.h"
 #include "library.h"
 #include "tasks.h"
+#include "entities.h"
 
 struct Level level;
 const int delta[4] = {-SIZE, 1, SIZE, -1};
@@ -759,6 +760,17 @@ static void forest_floor(void) {
     level.progress = 0;
 }
 
+// A Mimic passes for something worth picking up on this floor: a shard, a
+// printout, or a token you have not found yet.
+static void disguise(void) {
+    uint8_t options[GUISES], n = 0;
+    options[n++] = GUISE_SHARD;
+    options[n++] = GUISE_TRACE;
+    if (!(player.tokens & DECODER)) options[n++] = GUISE_DECODER;
+    if (!(player.tokens & SEEKER)) options[n++] = GUISE_SEEKER;
+    level.guise = options[roll(n)];
+}
+
 static void ordinary_floor(void) {
     if (player.lost && roll(16) == 0) {
         forest_floor();
@@ -804,6 +816,7 @@ static void ordinary_floor(void) {
     } while (prune() < 260);
     if (!p->endless) face_open();
     if (player.lost) level.hunter = far_tile(12, NULL);
+    if (level.hunter && level.threat == MIMIC) disguise();
     for (unsigned i = 0; i < player.lost; ++i)
         level.shards[i] = far_tile(6, NULL);
     task_setup();
@@ -817,6 +830,7 @@ void generate(void) {
     memset(level.shards, 0, sizeof level.shards);
     memset(level.spot, 0, sizeof level.spot);
     level.hunter = level.token = level.token_kind = 0;
+    level.guise = level.revealed = 0;
     level.layout = level.light = level.threat = level.task = level.progress = 0;
     level.endless = level.style = level.density = 0;
     level.origin_x = level.origin_y = 0;

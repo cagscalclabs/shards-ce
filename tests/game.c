@@ -1230,6 +1230,66 @@ static void token_tests(void) {
     assert(seeker_target() == TERMINAL);
 }
 
+// A Mimic passes for a shard, a printout or a token you lack, holds that
+// disguise until you come within reach, then crawls in its true form.
+static void mimic_tests(void) {
+    unsigned seen[GUISES] = {0}, floors = 0;
+    for (unsigned seed = 100; floors < 200 && seed < 20000; seed++) {
+        new_game(seed);
+        player.lost = 1 + seed % 6;
+        player.tokens = seed % 4;
+        enter(FIRST + seed % 16);
+        assert(!level.revealed);
+        if (threat() != MIMIC || !level.hunter) {
+            assert(!level.guise);
+            continue;
+        }
+        floors++;
+        assert(level.guise < GUISES);
+        assert(!(level.guise == GUISE_DECODER && (player.tokens & DECODER)));
+        assert(!(level.guise == GUISE_SEEKER && (player.tokens & SEEKER)));
+        seen[level.guise]++;
+    }
+    assert(floors == 200);
+    for (unsigned g = 0; g < GUISES; g++)
+        assert(seen[g]);
+    // Out of reach it keeps the disguise; within reach it drops it for good.
+    for (unsigned seed = 300;; seed++) {
+        new_game(seed);
+        player.lost = 2;
+        player.tokens = 0;
+        enter(FIRST + seed % 16);
+        if (threat() == MIMIC && level.hunter && level.guise == GUISE_TRACE && !level.endless) break;
+    }
+    unsigned far = level.hunter;
+    level.progress = DONE;
+    say("");
+    advance_time(3000, false);
+    assert(!level.revealed && !hunter_moves(3000));
+    level.hunter = 0;
+    for (unsigned d = 0; d < 4 && !level.hunter; d++)
+        for (unsigned k = 2; k <= 3; k++)
+            if (!level.map[player.pos + k * delta[d]] && !level.map[player.pos + delta[d]]) {
+                level.hunter = player.pos + k * delta[d];
+                break;
+            }
+    assert(level.hunter);
+    advance_time(50, false);
+    assert(level.revealed && strstr(notice(), "never paper"));
+    level.hunter = far;
+    advance_time(3000, false);
+    assert(level.revealed);
+    // Caught by a disguised one, you still see its face.
+    level.revealed = 0;
+    level.hunter = player.pos + delta[0];
+    if (level.map[level.hunter]) level.hunter = player.pos + delta[2];
+    begin_rift(RIFT_GRAB);
+    assert(level.revealed);
+    finish_rift();
+    // A fresh floor starts disguised again.
+    assert(!level.revealed);
+}
+
 int main(void) {
     movement_tests();
     endless_tests();
@@ -1242,6 +1302,7 @@ int main(void) {
     flicker_tests();
     forest_tests();
     token_tests();
+    mimic_tests();
     new_game(1);
     assert(!level.map[DOOR] && level.map[DOOR + 1] && level.map[DOOR - 1]);
     repeat(FORWARD, 14);
@@ -1338,7 +1399,9 @@ int main(void) {
     assert(light_loss() == 1);
     level.hunter = player.pos + 1;
     advance_time(1, true);
-    assert(light_loss() == 2 && strstr(notice(), "badge"));
+    // A Mimic's unmasking speaks over the warning.
+    assert(light_loss() == 2);
+    assert(strstr(notice(), threat() != MIMIC ? "badge" : level.guise ? "never" : "eye"));
     pursue();
     // Caught: red lines first, and the floor only changes behind them.
     assert(rift() == RIFT_GRAB && player.lost == 1);

@@ -7,6 +7,7 @@
 #include "library.h"
 #include "firewall.h"
 #include "tasks.h"
+#include "entities.h"
 
 static uint8_t data[3][4096];
 static size_t len[3], offset;
@@ -260,6 +261,21 @@ static void records_tests(void) {
     // A record running past the end is refused.
     data[1][len[1] - 6] = 0xff;
     assert(!load_game());
+    erase_game();
+    // A Mimic's disguise, and whether it has dropped it, come back as they were.
+    new_game(79);
+    player.lost = 2;
+    enter(FIRST + 3);
+    level.threat = MIMIC;
+    level.guise = GUISE_SEEKER;
+    level.revealed = 1;
+    checkpoint();
+    assert(level.threat == MIMIC && level.guise == GUISE_SEEKER && level.revealed);
+    level.threat = SHADOW;
+    assert(!save_game());
+    level.threat = MIMIC;
+    level.guise = GUISES;
+    assert(!save_game());
     erase_game();
 }
 

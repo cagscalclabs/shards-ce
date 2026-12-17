@@ -310,6 +310,8 @@ void begin_rift(enum Rift kind) {
             int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
             player.facing = ax >= ay ? (dx > 0 ? 8 : 24) : (dy > 0 ? 16 : 0);
         }
+        // What you see is what it really is.
+        if (threat() == MIMIC) level.revealed = 1;
         say(found);
     }
 }
@@ -546,6 +548,15 @@ bool advance_time(unsigned ms, bool active) {
         if (!hunter_moves(silence_ms)) {
             chase_ms = 0;
             return refresh;
+        }
+        // Close enough, a Mimic drops its disguise, and keeps it off.
+        if (threat() == MIMIC && !level.revealed) {
+            static const char *const unmasked[GUISES] = {
+                "The shard opens an eye.", "The printout unfolds. It was never paper.",
+                "That token was never yours to take.", "That token was never yours to take."};
+            level.revealed = 1;
+            say(unmasked[level.guise]);
+            refresh = true;
         }
         chase_ms += ms;
         if (chase_ms >= pursuit_interval()) {

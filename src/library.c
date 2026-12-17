@@ -108,7 +108,7 @@ static const struct Entry entities[] = {
     {"The shadow / contact", "Contact fractures your sanity."},
     {"Observer", "Keep it in view. Walls break the gaze."},
     {"Listener", "Stop walking. Let your steps fade."},
-    {"Mimic", "Look for red inside the glass."},
+    {"Mimic", "Look for red where none belongs."},
     {"Mimic / reach", "Missing pieces widen its hunting range."}};
 static unsigned entries(void) {
     if (archive.topic == FLOORS) return sizeof floors / sizeof *floors;
