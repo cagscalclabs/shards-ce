@@ -324,6 +324,10 @@ static const uint8_t ink[128] = {['c'] = CYAN,  ['w'] = WHITE,  ['d'] = DARK,  [
                                  ['s'] = SLATE, ['v'] = GREEN,  ['t'] = TEAL,  ['i'] = ROSE,
                                  ['p'] = RUST,  ['n'] = INDIGO, ['f'] = CREAM};
 
+// Torn and flashing rows (a ringing phone, a glitching door, the Void's
+// walls) step only every FLASH_HOLD ms. clock() ticks 32768 times a second.
+static unsigned glitch_phase(void) { return clock() / (CLOCKS_PER_SEC * FLASH_HOLD / 1000); }
+
 static bool visible_threat;
 static unsigned pose;
 
@@ -439,7 +443,7 @@ static void project_at(unsigned tile, unsigned kind, int gx, int gy) {
     // Decide the per-object effects once. Testing them per pixel row let the
     // compiler hoist two software divisions into the innermost loop.
     bool glitch = kind == S_PHONE && ringing();
-    unsigned phase = glitch ? clock() >> 12 : 0;
+    unsigned phase = glitch ? glitch_phase() : 0;
     bool hunter = near && tile == level.hunter && level.stage != RUN;
     // Decoding costs about 100k cycles a sprite on the eZ80, so keep the
     // last few decoded sprites, with each row's runs of equal colour, and
@@ -1022,10 +1026,7 @@ static void terminal(void) {
         center("A memory surfaces.", 65);
         gfx_SetTextFGColor(WHITE);
         wrapped(entry_name(), 8, break_at(entry_name(), 304) ? 102 : 108, 304, true);
-        center(!ordinary(level.stage) || archive.trace || rifting() || forest()
-                   ? "ENTER  Continue"
-                   : "ENTER  Library     DOWN  Keep walking",
-               200);
+        center("ENTER  Continue", 200);
     } else {
         center(titles[archive.topic], 49);
         gfx_SetTextFGColor(WHITE);
@@ -1138,7 +1139,9 @@ static void rift_lines(unsigned cover) {
                                      EMBER + 2, BROWN, EMBER, EMBER + 3};
     _Static_assert(sizeof inks == sizeof embers, "same palette count");
     const uint8_t *set = rift() == RIFT_GRAB ? embers : inks;
-    static uint16_t state = 0x51c3;
+    // The same pattern for RIFT_HOLD_PATTERN ms: as cover grows within it,
+    // lines only join; the whole pattern changes at most twice a second.
+    uint16_t state = 0x51c3 + 0x2b9 * (rift_elapsed() / RIFT_HOLD_PATTERN);
     uint8_t *buf = &gfx_vbuffer[0][0];
     for (unsigned y = 0; y < 240;) {
         state = state * 25173 + 13849;
@@ -1230,7 +1233,7 @@ void render(void) {
     scene_decals();
     bool lost = level.stage == VOID, wood = forest();
     unsigned void_ms = lost ? void_time() : 0, void_light = lost ? void_brightness() : 0;
-    uint8_t tear = decal_count || lost ? clock() >> 12 : 0;
+    uint8_t tear = decal_count || lost ? glitch_phase() : 0;
     for (int i = 0; i < 80; ++i, rx -= fy * 82, ry += fx * 82) {
         int dx = (rx + 2048) >> 12, dy = (ry + 2048) >> 12;
         uint8_t face;

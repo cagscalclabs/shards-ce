@@ -14,6 +14,15 @@ void fracture(void);
 bool drifted(void);
 // How long a floor is wandered before a missing token turns up.
 enum { TOKEN_WAIT = 90000 };
+// Photosensitive safety (WCAG 2.3.1, ITU-R BT.1702): never more than three
+// flashes in any one second, a flash being a rise and a fall in brightness.
+// Every flicker, stutter, glitch and tear in the game holds each state at
+// least FLASH_HOLD ms, and the view's overall brightness never changes twice
+// within it, so nothing comes faster than two flashes a second. The glitch
+// lines of a rift change their pattern only every RIFT_HOLD_PATTERN ms.
+enum { FLASH_HOLD = 250, RIFT_HOLD_PATTERN = 500 };
+// Milliseconds into the current rift, for pacing its pattern.
+unsigned rift_elapsed(void);
 // Glitch lines between floors: out of steps, the escape through the
 // Firewall's door, or caught by what hunts the floor (drawn in reds).
 // FRACTURE: the allowance ran out. ESCAPE: the Firewall's door. GRAB: an

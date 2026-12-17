@@ -86,7 +86,8 @@ static unsigned distance_to_hunter(void) {
 }
 
 // Cosmetic flicker uses its own generator so it never shifts the floors.
-static unsigned flicker_ms, stutter_ms, pick_ms;
+// calm_ms counts since the view last brightened or dimmed for either.
+static unsigned flicker_ms, stutter_ms, pick_ms, calm_ms;
 static bool flicker_dark, stutter_dark;
 static uint8_t pick;
 static unsigned glimmer(unsigned limit) {
@@ -114,9 +115,13 @@ unsigned light_loss(void) {
     if (level.stage == INTRO && player.coffee == SIGHTING && scene_ms >= 2080 && scene_ms < 2340)
         return 2;
     if (distorted()) {
-        unsigned tick = scene_ms / 160;
-        if (tick == 1 || tick == 4 || tick == 25) return 3;
-        return tick >= 18 && tick <= 24 ? 2 : 1;
+        // Three dark beats and a dim spell in each 6.4 s loop, every state
+        // held at least FLASH_HOLD.
+        unsigned t = scene_ms;
+        if ((t >= 160 && t < 160 + FLASH_HOLD) || (t >= 800 && t < 800 + FLASH_HOLD) ||
+            (t >= 4000 && t < 4000 + FLASH_HOLD))
+            return 3;
+        return t >= 2880 && t < 4000 ? 2 : 1;
     }
     if (level.stage == FIREWALL)
         return (firewall.lamps != 7) + (firewall.lamps < 3) + (firewall.lamps == 1);
@@ -171,7 +176,8 @@ unsigned void_brightness(void) {
     unsigned k = void_ms / VOID_STEP;
     if (k >= VOID_LIGHTS) return 0;
     unsigned into = void_ms - k * VOID_STEP;
-    if (into >= VOID_STEP - 420 && (into / 70) % 2) return light[k + 1];
+    // One dip before each step down, not a stutter.
+    if (into >= VOID_STEP - 2 * FLASH_HOLD && into < VOID_STEP - FLASH_HOLD) return light[k + 1];
     return light[k];
 }
 
@@ -231,7 +237,8 @@ void resume_scene(void) {
     offered = false;
     queued = NULL;
     idle_ms = floor_ms = chase_ms = scene_ms = proximity = flicker_ms = pick_ms = 0;
-    stutter_ms = 250 + glimmer(1500);
+    stutter_ms = 2 * FLASH_HOLD + glimmer(1500);
+    calm_ms = FLASH_HOLD;
     flicker_dark = stutter_dark = hinted = reported = false;
     task_reset_timers();
     silence_ms = 3000;
@@ -317,6 +324,8 @@ void begin_rift(enum Rift kind) {
 }
 
 enum Rift rift(void) { return rift_kind; }
+
+unsigned rift_elapsed(void) { return rift_ms; }
 
 bool rifting(void) { return rift_kind != 0; }
 
@@ -479,13 +488,19 @@ bool advance_time(unsigned ms, bool active) {
         uint16_t token = level.token;
         offer_token(ms);
         refresh |= token != level.token;
+        // A change due within FLASH_HOLD of the last one waits its turn.
+        if (calm_ms < 60000) calm_ms += ms;
         if (level.light & FLICKER) {
-            if (ms >= flicker_ms) {
-                flicker_dark = !flicker_dark;
-                flicker_ms = flicker_dark ? 60 + glimmer(300) : 400 + glimmer(5000);
-                refresh = true;
-            } else
+            if (ms < flicker_ms) {
                 flicker_ms -= ms;
+            } else if (calm_ms >= FLASH_HOLD) {
+                flicker_dark = !flicker_dark;
+                flicker_ms = flicker_dark ? FLASH_HOLD + glimmer(300) : 900 + glimmer(4500);
+                calm_ms = 0;
+                refresh = true;
+            } else {
+                flicker_ms = 0;
+            }
         }
         // The lamps that stutter for an occupant change every few seconds.
         if (level.hunter) {
@@ -495,16 +510,21 @@ bool advance_time(unsigned ms, bool active) {
                 refresh |= stutter_dark;
             } else
                 pick_ms -= ms;
-            if (ms >= stutter_ms) {
-                stutter_dark = !stutter_dark;
-                stutter_ms = stutter_dark ? 70 + glimmer(180) : 180 + glimmer(900);
-                refresh = true;
-            } else
+            if (ms < stutter_ms) {
                 stutter_ms -= ms;
-        } else if (stutter_dark) {
+            } else if (calm_ms >= FLASH_HOLD) {
+                stutter_dark = !stutter_dark;
+                stutter_ms = stutter_dark ? FLASH_HOLD + glimmer(200) : 2 * FLASH_HOLD + glimmer(1000);
+                calm_ms = 0;
+                refresh = true;
+            } else {
+                stutter_ms = 0;
+            }
+        } else if (stutter_dark && calm_ms >= FLASH_HOLD) {
             // Gone: the lamps settle, after a lit spell should it come back.
             stutter_dark = false;
-            stutter_ms = 250 + glimmer(1500);
+            stutter_ms = 2 * FLASH_HOLD + glimmer(1500);
+            calm_ms = 0;
             refresh = true;
         }
         // The floor's name first, then its task, then the building's report.

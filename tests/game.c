@@ -96,6 +96,25 @@ static void floor_fracture(void) {
 }
 
 // Let a rift between floors play out.
+// Photosensitive safety: a light that changes must hold each state at least
+// FLASH_HOLD ms. Feed it a sample every step of ms.
+struct Hold {
+    int last;
+    unsigned since, changes;
+    const char *name;
+};
+static void hold(struct Hold *h, int value, unsigned ms) {
+    h->since += ms;
+    if (h->last == value) return;
+    // The first state was already under way when watching began.
+    if (h->last != -1 && h->changes++) {
+        if (h->since < FLASH_HOLD) fprintf(stderr, "%s: %d -> %d after %u ms\n", h->name, h->last, value, h->since);
+        assert(h->since >= FLASH_HOLD);
+    }
+    h->last = value;
+    h->since = 0;
+}
+
 static void finish_rift(void) {
     for (unsigned t = 0; rifting() && t < 10000; t += 100)
         advance_time(100, false);
@@ -936,8 +955,14 @@ static void void_tests(void) {
     // Darkness creeps in steps; the poem comes past four fifths.
     unsigned last = 32, steps = 0;
     bool poem_seen = false;
+    struct Hold dark = {-1, 0, 0, "void"};
     for (unsigned t = 0; t < 60000 && !void_over(); t += 100) {
-        assert(advance_time(100, false) || t % 80);
+        bool drew = false;
+        for (unsigned k = 0; k < 10; k++) {
+            drew |= advance_time(10, false);
+            hold(&dark, void_brightness(), 10);
+        }
+        assert(drew || t % 80);
         unsigned light = void_brightness();
         if (void_poem()) {
             if (!poem_seen) assert(light <= 32 / 5 + 1 && light > 0);
@@ -959,6 +984,30 @@ static unsigned dark_lamps(unsigned row) {
     for (unsigned x = 4; x < 8; x++)
         n += lamp_dark(AT(x, row));
     return n;
+}
+
+// A flickering floor with something on it: the room's flicker and the
+// lamps' stutter together never change the view twice within FLASH_HOLD.
+static void flash_tests(void) {
+    new_game(6);
+    player.lost = 1;
+    for (unsigned f = 0; !(level.light & FLICKER) || forest() || level.endless; f++)
+        enter(FIRST + f % 16);
+    level.progress = DONE;
+    level.threat = MIMIC;
+    unsigned far = far_tile(10, NULL);
+    assert(far);
+    struct Hold view = {-1, 0, 0, "view"}, lamps = {-1, 0, 0, "lamps"};
+    for (unsigned t = 0; t < 120000; t += 10) {
+        level.hunter = far;
+        advance_time(10, false);
+        level.hunter = far;
+        hold(&view, light_loss(), 10);
+        hold(&lamps, dark_lamps(5), 10);
+    }
+    // It still flickers, often.
+    assert(view.changes > 100 && lamps.changes > 50);
+    level.hunter = 0;
 }
 
 static void flicker_tests(void) {
@@ -1300,6 +1349,7 @@ int main(void) {
     library_tests();
     task_tests();
     flicker_tests();
+    flash_tests();
     forest_tests();
     token_tests();
     mimic_tests();
@@ -1324,6 +1374,13 @@ int main(void) {
     repeat(RIGHT, 16);
     repeat(FORWARD, 8);
     assert(distorted() && level.map[AT(7, 6)]);
+    // The office's own flicker keeps every beat at least FLASH_HOLD long.
+    struct Hold office = {-1, 0, 0, "office"};
+    for (unsigned t = 0; t < 13000; t += 10) {
+        advance_time(10, false);
+        hold(&office, light_loss(), 10);
+    }
+    assert(office.changes >= 8);
     repeat(FORWARD, 8);
     repeat(LEFT, 8);
     repeat(FORWARD, 2);
