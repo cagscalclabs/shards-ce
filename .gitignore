@@ -53,3 +53,5 @@ Desktop.ini
 *.pem
 *.p12
 *.pfx
+
+bin/shards.zip

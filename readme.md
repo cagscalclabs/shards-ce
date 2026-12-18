@@ -2,6 +2,10 @@
 
 A first-person game for the TI-84 Plus CE by Anthony Cagliano. The game incorporates some horror themes and some puzzle-solving themes. Discretion advised.
 
+**Content warning**: Horror themes, pursuit and darkness.
+
+**Photosensitivity warning**: The game contains flickering and flashing lights. All effects are kept below three flashes per second, but players with photosensitive epilepsy should use caution.
+
 "You left your desk to make coffee. How long have you been gone?"
 
 ## Installation

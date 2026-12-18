@@ -7,7 +7,8 @@
 struct Archive archive;
 
 // Nine plain statements about the cipher, then eight about the way
-// through, told slant. Every true one's false twin sits CLUE_PAIRS places later.
+// through, told slant. Every true one's false twin sits CLUE_PAIRS places
+// later.
 static const char *const clues[CLUES] = {
     "The key has four letters.",
     "Each letter shifts by its key letter.",
@@ -49,59 +50,64 @@ static const char *const clues[CLUES] = {
 bool truthful(uint8_t id) { return id < CLUE_PAIRS; }
 
 const char *trace_text(uint8_t id) {
-    static char key_note[] = "The key is ____.";
-    if (clues[id]) return clues[id];
-    memcpy(key_note + 11, cipher_key(truthful(id)), 4);
-    return key_note;
+  static char key_note[] = "The key is ____.";
+  if (clues[id])
+    return clues[id];
+  memcpy(key_note + 11, cipher_key(truthful(id)), 4);
+  return key_note;
 }
 
 // Signed reliability is (4 - missing) / 3. Map [-1, 1] to sixths.
 unsigned truth_sixths(void) { return 7 - player.lost; }
 
 void read_trace(void) {
-    archive.trace = 0;
-    // Reject the uneven tail of a byte before taking modulo six.
-    unsigned die;
-    do {
-        die = random_byte();
-    } while (die >= 252);
-    unsigned id = roll(CLUE_PAIRS);
-    if (die % 6 >= truth_sixths()) id += CLUE_PAIRS;
-    unsigned i = 0;
-    while (i < archive.count && archive.log[i] != id)
-        ++i;
-    if (i == archive.count) ++archive.count;
-    archive.log[i] = id;
-    archive.index = i;
-    archive.topic = VERIFY;
-    archive.page = READING;
+  archive.trace = 0;
+  // Reject the uneven tail of a byte before taking modulo six.
+  unsigned die;
+  do {
+    die = random_byte();
+  } while (die >= 252);
+  unsigned id = roll(CLUE_PAIRS);
+  if (die % 6 >= truth_sixths())
+    id += CLUE_PAIRS;
+  unsigned i = 0;
+  while (i < archive.count && archive.log[i] != id)
+    ++i;
+  if (i == archive.count)
+    ++archive.count;
+  archive.log[i] = id;
+  archive.index = i;
+  archive.topic = VERIFY;
+  archive.page = READING;
 }
 
 struct Entry {
-    const char *name, *text;
+  const char *name, *text;
 };
-static const struct Entry floors[] = {{"Level 0", "No hostile occupants on file."},
-                                      {"The Library", "Charges follow you to the next floor."},
-                                      {"The Void", "Eight missing pieces. No return."},
-                                      {"The End", "Its terminal keeps everything you found."},
-                                      {"The Firewall", "Three lights. Three tries."},
-                                      {"Fractured floors", "Each sets one task. Its hint comes early."},
-                                      {"Overgrowth", "Caverns. Mimics nest in the roots."},
-                                      {"Pump Room", "Pipes and flickering service halls."},
-                                      {"Still Water", "Open water halls. Watch the pillars."},
-                                      {"Service Tunnels", "Dark, narrow and long. Keep moving."},
-                                      {"The Atrium", "Columns in rows. Something watches."},
-                                      {"Cold Storage", "Rooms behind rooms. Keep the door."},
-                                      {"Power Plant", "Dark corridors. The lights fail often."},
-                                      {"The Quarry", "Black caverns. Shards hide in pockets."},
-                                      {"Night Shift", "Office suites. It sees you work."},
-                                      {"Boiler Room", "Long halls between hot rooms."},
-                                      {"Pool Rooms", "Bright tile and open water."},
-                                      {"Old Timber", "Rooms joined by creaking halls."},
-                                      {"Signal Lost", "Static in the walls and in the lights."},
-                                      {"Sea Floor", "Deep, dark caves. Listen first."},
-                                      {"The Annex", "Suites and colonnades. Anything lives here."},
-                                      {"Afterimage", "Never the same twice."}};
+static const struct Entry floors[] = {
+    {"Level 0", "No hostile occupants on file."},
+    {"The Library",
+     "Charges follow you to the next floor. A door hides behind the stacks."},
+    {"The Void", "Eight missing pieces. No return."},
+    {"The End", "Its terminal keeps everything you found."},
+    {"The Firewall", "Three lights. Three tries."},
+    {"Fractured floors", "Each sets one task. Its hint comes early."},
+    {"Overgrowth", "Caverns. Mimics nest in the roots."},
+    {"Pump Room", "Pipes and flickering service halls."},
+    {"Still Water", "Open water halls. Watch the pillars."},
+    {"Service Tunnels", "Dark, narrow and long. Keep moving."},
+    {"The Atrium", "Columns in rows. Something watches."},
+    {"Cold Storage", "Rooms behind rooms. Keep the door."},
+    {"Power Plant", "Dark corridors. The lights fail often."},
+    {"The Quarry", "Black caverns. Shards hide in pockets."},
+    {"Night Shift", "Office suites. It sees you work."},
+    {"Boiler Room", "Long halls between hot rooms."},
+    {"Pool Rooms", "Bright tile and open water."},
+    {"Old Timber", "Rooms joined by creaking halls."},
+    {"Signal Lost", "Static in the walls and in the lights."},
+    {"Sea Floor", "Deep, dark caves. Listen first."},
+    {"The Annex", "Suites and colonnades. Anything lives here."},
+    {"Afterimage", "Never the same twice."}};
 static const struct Entry entities[] = {
     {"The shadow / pursuit", "It follows corridors, even in darkness."},
     {"The shadow / speed", "Each missing piece speeds it up."},
@@ -111,37 +117,44 @@ static const struct Entry entities[] = {
     {"Mimic", "Look for red where none belongs."},
     {"Mimic / reach", "Missing pieces widen its hunting range."}};
 static unsigned entries(void) {
-    if (archive.topic == FLOORS) return sizeof floors / sizeof *floors;
-    if (archive.topic == ENTITIES) return sizeof entities / sizeof *entities;
-    return archive.topic == VERIFY ? archive.count : 1;
+  if (archive.topic == FLOORS)
+    return sizeof floors / sizeof *floors;
+  if (archive.topic == ENTITIES)
+    return sizeof entities / sizeof *entities;
+  return archive.topic == VERIFY ? archive.count : 1;
 }
 const char *entry_name(void) {
-    if (archive.topic == VERIFY) return trace_text(archive.log[archive.index]);
-    if (archive.topic == LEAVE) return "Return to your floor";
-    return (archive.topic == FLOORS ? floors : entities)[archive.index].name;
+  if (archive.topic == VERIFY)
+    return trace_text(archive.log[archive.index]);
+  if (archive.topic == LEAVE)
+    return "Return to your floor";
+  return (archive.topic == FLOORS ? floors : entities)[archive.index].name;
 }
 const char *entry_text(void) {
-    if (archive.topic == VERIFY) return truthful(archive.log[archive.index]) ? "TRUE" : "FALSE";
-    return (archive.topic == FLOORS ? floors : entities)[archive.index].text;
+  if (archive.topic == VERIFY)
+    return truthful(archive.log[archive.index]) ? "TRUE" : "FALSE";
+  return (archive.topic == FLOORS ? floors : entities)[archive.index].text;
 }
 
 // Between floors the Library sometimes takes the place of the next one.
 void arrive_library(void) {
-    enter(LIBRARY);
-    archive.origin = DRIFT;
-    // The terminal opens on the newest clue, ready to judge.
-    archive.topic = archive.count ? VERIFY : FLOORS;
-    archive.index = archive.count ? archive.count - 1 : 0;
-    say("The Library. Consult the terminal in the center.");
+  enter(LIBRARY);
+  archive.origin = DRIFT;
+  // The terminal opens on the newest clue, ready to judge.
+  archive.topic = archive.count ? VERIFY : FLOORS;
+  archive.index = archive.count ? archive.count - 1 : 0;
+  say("The Library. Consult the terminal in the center.");
 }
 
 static void query(void) {
-    bool verify = archive.topic == VERIFY;
-    player.steps += verify ? VERIFY_COST : LOOKUP_COST;
-    if (verify) archive.verified[archive.log[archive.index]] = 1;
-    archive.broken = (verify && roll(4) == 0) || player.steps >= level.budget;
-    if (archive.broken) fracture();
-    archive.page = RESPONSE;
+  bool verify = archive.topic == VERIFY;
+  player.steps += verify ? VERIFY_COST : LOOKUP_COST;
+  if (verify)
+    archive.verified[archive.log[archive.index]] = 1;
+  archive.broken = (verify && roll(4) == 0) || player.steps >= level.budget;
+  if (archive.broken)
+    fracture();
+  archive.page = RESPONSE;
 }
 
 // The patient path out of Level 0 recovers nothing on the floors, so the
@@ -152,58 +165,65 @@ static void query(void) {
 const uint8_t release_clues[RELEASE_CLUES] = {4, 0, 8, 2};
 
 static void release(void) {
-    for (unsigned k = 0; k < RELEASE_CLUES; k++) {
-        uint8_t id = release_clues[k];
-        unsigned i = 0;
-        while (i < archive.count && archive.log[i] != id)
-            ++i;
-        if (i == archive.count) archive.log[archive.count++] = id;
-        archive.verified[id] = 1;
-    }
+  for (unsigned k = 0; k < RELEASE_CLUES; k++) {
+    uint8_t id = release_clues[k];
+    unsigned i = 0;
+    while (i < archive.count && archive.log[i] != id)
+      ++i;
+    if (i == archive.count)
+      archive.log[archive.count++] = id;
+    archive.verified[id] = 1;
+  }
 }
 
 bool library_action(enum Action key) {
-    if (archive.page == RELEASE) {
-        if (key == USE) {
-            release();
-            archive.page = CLOSED;
-            archive.origin = 0;
-            enter(END);
-        }
-        return true;
-    }
-    if (archive.page == CIPHER) {
-        // The End's terminal: scroll the clue list, then close.
-        if (key == FORWARD && archive.index) --archive.index;
-        if (key == BACK && archive.index + 1 < archive.count) ++archive.index;
-        if (key == USE || key == SECOND) archive.page = CLOSED;
-        return true;
-    }
-    if (archive.page == CLOSED) return false;
-    if (archive.page == READING) {
-        // The last page read, the wood lets you go.
-        if ((key == USE || key == BACK) && forest() && level.progress == DONE && !rifting()) {
-            archive.page = CLOSED;
-            begin_rift(RIFT_PASSAGE);
-            return true;
-        }
-        // The clue goes in the journal. Only the Library can judge it.
-        if (key == USE || key == BACK) archive.page = CLOSED;
-    } else if (archive.page == RESPONSE) {
-        if (key == USE) archive.page = archive.broken ? CLOSED : CATALOG;
-    } else if (key == FORWARD || key == BACK) {
-        archive.topic = (archive.topic + (key == FORWARD ? 3 : 1)) % 4;
-        archive.index = 0;
-    } else if (key == LEFT || key == RIGHT) {
-        unsigned n = entries();
-        archive.index = (archive.index + (key == LEFT ? n - 1 : 1)) % n;
-    } else if (key == USE) {
-        if (archive.topic == LEAVE) {
-            // Out through the glitch, onto another floor. Charges come along.
-            archive.page = CLOSED;
-            begin_rift(RIFT_PASSAGE);
-        } else
-            query();
+  if (archive.page == RELEASE) {
+    if (key == USE) {
+      release();
+      archive.page = CLOSED;
+      say("Recorded. A door waits behind the stacks.");
     }
     return true;
+  }
+  if (archive.page == CIPHER) {
+    // The End's terminal: scroll the clue list, then close.
+    if (key == FORWARD && archive.index)
+      --archive.index;
+    if (key == BACK && archive.index + 1 < archive.count)
+      ++archive.index;
+    if (key == USE || key == SECOND)
+      archive.page = CLOSED;
+    return true;
+  }
+  if (archive.page == CLOSED)
+    return false;
+  if (archive.page == READING) {
+    // The last page read, the wood lets you go.
+    if ((key == USE || key == BACK) && forest() && level.progress == DONE &&
+        !rifting()) {
+      archive.page = CLOSED;
+      begin_rift(RIFT_PASSAGE);
+      return true;
+    }
+    // The clue goes in the journal. Only the Library can judge it.
+    if (key == USE || key == BACK)
+      archive.page = CLOSED;
+  } else if (archive.page == RESPONSE) {
+    if (key == USE)
+      archive.page = archive.broken ? CLOSED : CATALOG;
+  } else if (key == FORWARD || key == BACK) {
+    archive.topic = (archive.topic + (key == FORWARD ? 3 : 1)) % 4;
+    archive.index = 0;
+  } else if (key == LEFT || key == RIGHT) {
+    unsigned n = entries();
+    archive.index = (archive.index + (key == LEFT ? n - 1 : 1)) % n;
+  } else if (key == USE) {
+    if (archive.topic == LEAVE) {
+      // Out through the glitch, onto another floor. Charges come along.
+      archive.page = CLOSED;
+      begin_rift(RIFT_PASSAGE);
+    } else
+      query();
+  }
+  return true;
 }
