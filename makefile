@@ -49,7 +49,7 @@ obj/gfx/.converted: art/convimg.yaml $(SPRITE_INPUTS)
 	cd art && $(CONVIMG)
 	touch $@
 
-.PHONY: check-art check-game benchmark package
+.PHONY: check-art check-game benchmark package release
 check-art: gfx
 	python3 tests/check_art.py
 
@@ -67,3 +67,9 @@ package: check-game
 	$(MAKE) APPLICATION=NO OBJDIR=obj/test BINDIR=bin/test
 	zip -j -FS bin/Shards-CE-0.9.0-beta.zip bin/SHARDS.8ek bin/test/SHARDS.8xp readme.md ATTRIBUTION.md
 	unzip -t bin/Shards-CE-0.9.0-beta.zip
+
+# The calculator build, its readme and attribution, in one archive.
+release:
+	$(MAKE) APPLICATION=NO
+	zip -j -FS bin/shards.zip bin/$(NAME).8xp readme.md ATTRIBUTION.md
+	unzip -l bin/shards.zip
